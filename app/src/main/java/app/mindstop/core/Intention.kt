@@ -150,17 +150,23 @@ data class SessionIntent(
     val minutes: Int?,
     val baseUsedMs: Long,
     val status: IntentStatus,
-    val wall: Long
+    val wall: Long,
+    val packageName: String = ""
 ) {
     val planMs: Long? get() = minutes?.let { it * 60_000L }
+
+    /** Effective displayed label: falls back to search keywords when goal is omitted. */
+    val displayGoal: String get() = goal.ifBlank { keywords }
 
     fun planElapsedMs(sessionUsedMs: Long): Long = (sessionUsedMs - baseUsedMs).coerceAtLeast(0L)
 
     fun planRemainingMs(sessionUsedMs: Long): Long? = planMs?.let { it - planElapsedMs(sessionUsedMs) }
 
     /** Short text for the floating pill. */
-    fun goalSummary(maxChars: Int = 16): String =
-        if (goal.length <= maxChars) goal else goal.take(maxChars).trimEnd() + "…"
+    fun goalSummary(maxChars: Int = 16): String {
+        val text = displayGoal
+        return if (text.length <= maxChars) text else text.take(maxChars).trimEnd() + "…"
+    }
 }
 
 enum class PromptMode { NEW, EXTEND }
@@ -168,12 +174,15 @@ enum class PromptMode { NEW, EXTEND }
 object IntentionGate {
     /**
      * Whether the user must answer the intention prompt before using a supervised app: there is
-     * no active intention in this session yet ([PromptMode.NEW]), or its planned time is used up
-     * ([PromptMode.EXTEND]). Ending a session keeps the session, so the next plan still counts
-     * against the same session limit.
+     * no active intention in this session yet ([PromptMode.NEW]), the active intention belongs to
+     * a different app ([PromptMode.NEW] so switching from e.g. video to shopping never leaks timers),
+     * or its planned time is used up ([PromptMode.EXTEND]).
      */
-    fun promptNeeded(intent: SessionIntent?, sessionUsedMs: Long): PromptMode? {
+    fun promptNeeded(intent: SessionIntent?, sessionUsedMs: Long, currentPackage: String = ""): PromptMode? {
         if (intent == null || intent.status != IntentStatus.ACTIVE) return PromptMode.NEW
+        if (currentPackage.isNotBlank() && intent.packageName.isNotBlank() && intent.packageName != currentPackage) {
+            return PromptMode.NEW
+        }
         val remaining = intent.planRemainingMs(sessionUsedMs) ?: return null
         return if (remaining <= 0L) PromptMode.EXTEND else null
     }

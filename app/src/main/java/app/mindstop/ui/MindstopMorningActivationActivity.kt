@@ -1,9 +1,13 @@
 package app.mindstop.ui
 
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -12,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.format.DateFormat
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
@@ -81,6 +86,26 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
     private var ratingBuiltForSession = -1L
     private var tickStepCounter = 0
 
+    // Stage 1 press-and-hold (2s) state
+    private var s1Holding = false
+    private var s1HoldStartMs = 0L
+    private var s1HoldTriggered = false
+    private val s1HoldTicker = object : Runnable {
+        override fun run() {
+            if (!s1Holding || s1HoldTriggered) return
+            val elapsed = System.currentTimeMillis() - s1HoldStartMs
+            val pct = ((elapsed * 100L) / MorningActivationEngine.STAGE1_HOLD_TO_STAGE2_MS).toInt().coerceIn(0, 100)
+            binding.activationStartStage2Progress.progress = pct
+            if (elapsed >= MorningActivationEngine.STAGE1_HOLD_TO_STAGE2_MS) {
+                s1HoldTriggered = true
+                s1Holding = false
+                startStage2()
+            } else {
+                handler.postDelayed(this, 50L)
+            }
+        }
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
             updateCountdown()
@@ -124,7 +149,7 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         sessionId = intent.getLongExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, -1L)
         alarmId = intent.getLongExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, -1L)
 
-        binding.activationStartStage2Btn.setOnClickListener { startStage2() }
+        setupStage1HoldToAdvance()
         binding.activationExtendSleepBtn.setOnClickListener { openExtendedSleepDialog() }
         binding.activationResumeFromExtendedBtn.setOnClickListener { resumeFromExtendedNow() }
         binding.activationWakecheckConfirmBtn.setOnClickListener { confirmWakeCheckNow() }
@@ -132,10 +157,61 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         binding.activationChooseABtn.setOnClickListener { chooseInstantReward() }
         binding.activationChooseBBtn.setOnClickListener { chooseDelayedReward() }
         binding.activationChooseCBtn.setOnClickListener { chooseSkipReward() }
+        binding.activationS3OpenJoyBtn.setOnClickListener { openInstantJoyShortcut() }
         binding.activationCompleteBtn.setOnClickListener { completeInstantReward() }
         binding.activationBackToBedBtn.setOnClickListener { showExitOptionsDialog() }
 
         loadSessionFromIntent(intent)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupStage1HoldToAdvance() {
+        binding.activationStartStage2Btn.setOnTouchListener { v, event ->
+            val s = session ?: return@setOnTouchListener false
+            val now = System.currentTimeMillis()
+            val unlocked = !busy && MorningActivationEngine.canEnterStage2(s, now, settings.stage1UnlockMs, meta)
+            if (!v.isEnabled || !unlocked) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    s1Holding = true
+                    s1HoldTriggered = false
+                    s1HoldStartMs = System.currentTimeMillis()
+                    binding.activationStartStage2Progress.progress = 0
+                    handler.removeCallbacks(s1HoldTicker)
+                    handler.post(s1HoldTicker)
+                    v.isPressed = true
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val heldMs = System.currentTimeMillis() - s1HoldStartMs
+                    val triggered = s1HoldTriggered
+                    s1Holding = false
+                    handler.removeCallbacks(s1HoldTicker)
+                    v.isPressed = false
+                    if (!triggered) {
+                        binding.activationStartStage2Progress.progress = 0
+                        if (event.actionMasked == MotionEvent.ACTION_UP && heldMs < MorningActivationEngine.STAGE1_HOLD_TO_STAGE2_MS) {
+                            Toast.makeText(
+                                this@MindstopMorningActivationActivity,
+                                R.string.mindstop_morning_s1_hold_hint_toast,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun cancelStage1Hold() {
+        s1Holding = false
+        s1HoldTriggered = false
+        handler.removeCallbacks(s1HoldTicker)
+        if (::binding.isInitialized) {
+            binding.activationStartStage2Progress.progress = 0
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -237,6 +313,7 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
             unregisterReceiver(alarmRingReceiver)
         } catch (_: Exception) {
         }
+        cancelStage1Hold()
         refreshJob?.cancel()
         sensorManager?.unregisterListener(this)
         handler.removeCallbacks(ticker)
@@ -307,9 +384,17 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
             binding.activationChooseBBtn.text = getString(R.string.mindstop_morning_choice_b_btn, settings.delayedBonusMinutes)
 
             if (instantRunning) {
+                val activeJoy = meta.selectedJoy.ifBlank { alarm.joyActivity }
                 binding.activationS3ActiveJoyLabel.text = getString(
                     R.string.mindstop_morning_s3_running_joy_desc,
-                    joyLabel(meta.selectedJoy.ifBlank { alarm.joyActivity })
+                    joyLabel(activeJoy)
+                )
+                binding.activationS3OpenJoyBtn.setText(
+                    if (activeJoy == MorningJoyPreset.GROWTH_GARDEN.code) {
+                        R.string.mindstop_morning_s3_open_garden_btn
+                    } else {
+                        R.string.mindstop_morning_s3_go_home_btn
+                    }
                 )
             }
         }
@@ -320,13 +405,28 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
     private fun buildStage2Checklist() {
         val checklist = binding.activationBodyChecklist
         checklist.removeAllViews()
+        val prefs = getSharedPreferences("mindstop_stage2_checklist", Context.MODE_PRIVATE)
+        val prefKey = "s2_$sessionId"
+        val saved = prefs.getStringSet(prefKey, emptySet())?.toMutableSet() ?: mutableSetOf()
+
+        fun addItem(key: String, label: String) {
+            checklist.addView(CheckBox(this).apply {
+                text = label
+                isChecked = key in saved
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) saved.add(key) else saved.remove(key)
+                    prefs.edit().putStringSet(prefKey, saved.toSet()).apply()
+                }
+            })
+        }
+
         val items = alarm.bodyActivities.ifEmpty { BodyWakeActivity.DEFAULT_CODES }
         for (code in items) {
-            checklist.addView(CheckBox(this).apply { text = bodyActivityLabel(code) })
+            addItem("code:$code", bodyActivityLabel(code))
         }
         val customItems = settings.customPrepItems.split(',', '，', '\n').map { it.trim() }.filter { it.isNotBlank() }
         for (item in customItems) {
-            checklist.addView(CheckBox(this).apply { text = item })
+            addItem("custom:$item", item)
         }
     }
 
@@ -370,26 +470,65 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
     private fun buildWakefulnessRatingRow() {
         val row = binding.activationRatingRow
         row.removeAllViews()
-        val dp4 = (4 * resources.displayMetrics.density).toInt()
+        val density = resources.displayMetrics.density
+        val dp4 = (4 * density).toInt()
+        val dp1 = (1 * density).toInt().coerceAtLeast(1)
+        val primary = MaterialColors.getColor(row, com.google.android.material.R.attr.colorPrimary)
+        val onPrimary = MaterialColors.getColor(row, com.google.android.material.R.attr.colorOnPrimary)
+        val onSurface = MaterialColors.getColor(row, com.google.android.material.R.attr.colorOnSurface)
+        val outline = MaterialColors.getColor(row, com.google.android.material.R.attr.colorOutline)
+
+        val currentScore = meta.wakefulnessRating
+        binding.activationRatingFeedback.text = if (currentScore in 1..5) {
+            getString(R.string.mindstop_morning_rating_selected, currentScore, wakefulnessLabel(currentScore))
+        } else {
+            getString(R.string.mindstop_morning_rating_helper)
+        }
+
         for (score in 1..5) {
+            val selected = currentScore == score
             val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 text = score.toString()
                 val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                lp.marginEnd = dp4
+                if (score < 5) lp.marginEnd = dp4
                 layoutParams = lp
-                isSelected = meta.wakefulnessRating == score
-                alpha = if (meta.wakefulnessRating == score) 1f else 0.72f
+                insetTop = 0
+                insetBottom = 0
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
+                alpha = 1f
+                if (selected) {
+                    backgroundTintList = ColorStateList.valueOf(primary)
+                    setTextColor(onPrimary)
+                    strokeWidth = 0
+                    setTypeface(typeface, Typeface.BOLD)
+                } else {
+                    backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                    setTextColor(onSurface)
+                    strokeColor = ColorStateList.valueOf(outline)
+                    strokeWidth = dp1
+                    setTypeface(typeface, Typeface.NORMAL)
+                }
                 setOnClickListener {
                     val sid = sessionId.takeIf { it > 0L } ?: return@setOnClickListener
                     meta = meta.copy(wakefulnessRating = score)
+                    buildWakefulnessRatingRow()
                     lifecycleScope.launch(Dispatchers.IO) {
                         repo.saveWakefulnessRating(sid, score, System.currentTimeMillis())
                     }
-                    buildWakefulnessRatingRow()
                 }
             }
             row.addView(btn)
         }
+    }
+
+    private fun wakefulnessLabel(score: Int): String = when (score) {
+        1 -> getString(R.string.mindstop_morning_rating_l1)
+        2 -> getString(R.string.mindstop_morning_rating_l2)
+        3 -> getString(R.string.mindstop_morning_rating_l3)
+        4 -> getString(R.string.mindstop_morning_rating_l4)
+        else -> getString(R.string.mindstop_morning_rating_l5)
     }
 
     private fun styleStepPill(
@@ -481,15 +620,30 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
                     getString(R.string.mindstop_morning_s1_countdown, formatMmSs(windowLeftMs))
                 }
                 val unlockLeftMs = MorningActivationEngine.stage1UnlockRemainingMs(s, now, settings.stage1UnlockMs, meta)
+                val startWall = MorningActivationEngine.stage1BaseWall(s, meta)
+                val secondRingAt = startWall + settings.stage1UnlockMs + settings.stage1ReactionMs
+                val reactionLeftMs = (secondRingAt - now).coerceAtLeast(0L)
                 if (unlockLeftMs > 0L) {
+                    binding.activationStartStage2Progress.visibility = View.GONE
                     binding.activationStartStage2Btn.isEnabled = false
                     binding.activationStartStage2Btn.text = getString(
                         R.string.mindstop_morning_s1_locked_btn,
                         formatMmSs(unlockLeftMs)
                     )
+                    binding.activationS1ReactionHint.text = getString(
+                        R.string.mindstop_morning_s1_wait_hint,
+                        settings.stage1UnlockMin,
+                        settings.stage1ReactionMin
+                    )
                 } else {
+                    binding.activationStartStage2Progress.visibility = View.VISIBLE
                     binding.activationStartStage2Btn.isEnabled = !busy
-                    binding.activationStartStage2Btn.setText(R.string.mindstop_morning_s1_unlock_btn)
+                    binding.activationStartStage2Btn.setText(R.string.mindstop_morning_s1_hold_unlock_btn)
+                    binding.activationS1ReactionHint.text = if (!meta.canOfferExtendedSleep && reactionLeftMs > 0L) {
+                        getString(R.string.mindstop_morning_s1_reaction_hint, formatMmSs(reactionLeftMs))
+                    } else {
+                        getString(R.string.mindstop_morning_s1_after_second_hint)
+                    }
                 }
             }
             s.status == MorningState.STAGE2_PREP -> {
@@ -648,15 +802,59 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         val sid = sessionId.takeIf { it > 0L } ?: return
         if (busy) return
         busy = true
+        binding.activationChooseABtn.isEnabled = false
         lifecycleScope.launch {
-            val now = System.currentTimeMillis()
-            val snap = withContext(Dispatchers.IO) { repo.chooseInstantReward(sid, now) }
-            if (snap != null && snap.changed) {
-                session = snap.session
-                meta = snap.meta
+            try {
+                val now = System.currentTimeMillis()
+                val snap = withContext(Dispatchers.IO) { repo.chooseInstantReward(sid, now) }
+                if (snap != null && snap.changed) {
+                    session = snap.session
+                    meta = snap.meta
+                    Toast.makeText(
+                        this@MindstopMorningActivationActivity,
+                        getString(R.string.mindstop_morning_s3_instant_started_toast, settings.stage3InstantMin),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    binding.activationScroll.post { binding.activationScroll.smoothScrollTo(0, 0) }
+                } else {
+                    Toast.makeText(
+                        this@MindstopMorningActivationActivity,
+                        R.string.mindstop_morning_s3_state_refreshed_toast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    refreshSessionSilently()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(
+                    this@MindstopMorningActivationActivity,
+                    R.string.mindstop_morning_s3_state_refreshed_toast,
+                    Toast.LENGTH_SHORT
+                ).show()
+            } finally {
+                busy = false
+                binding.activationChooseABtn.isEnabled = true
+                render()
             }
-            busy = false
-            render()
+        }
+    }
+
+    private fun openInstantJoyShortcut() {
+        val activeJoy = meta.selectedJoy.ifBlank { alarm.joyActivity }
+        if (activeJoy == MorningJoyPreset.GROWTH_GARDEN.code) {
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                startActivity(launch)
+            }
+            return
+        }
+        val home = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(home)
+        } catch (_: Exception) {
         }
     }
 
@@ -664,34 +862,45 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         val sid = sessionId.takeIf { it > 0L } ?: return
         if (busy) return
         busy = true
+        binding.activationChooseBBtn.isEnabled = false
         lifecycleScope.launch {
-            val now = System.currentTimeMillis()
-            val (snap, confirmed, bonusResult) = withContext(Dispatchers.IO) {
-                repo.chooseDelayedRewardAndComplete(sid, now)
-            }
-            if (snap != null && snap.changed) {
-                MindstopAlarmScheduler.cancelAllStageTimers(this@MindstopMorningActivationActivity, sid)
-                val bonusMsgRes = when (bonusResult) {
-                    MorningRepository.BonusClaimResult.SCHEDULED_AFTERNOON -> R.string.mindstop_morning_s3_bonus_claimed_afternoon
-                    MorningRepository.BonusClaimResult.CREDITED_NOW -> R.string.mindstop_morning_s3_bonus_claimed_now
-                    MorningRepository.BonusClaimResult.NO_DAILY_RULES -> R.string.mindstop_morning_s3_bonus_no_rules
-                    MorningRepository.BonusClaimResult.ALREADY_CLAIMED -> R.string.mindstop_morning_bonus_already_today
+            try {
+                val now = System.currentTimeMillis()
+                val (snap, confirmed, bonusResult) = withContext(Dispatchers.IO) {
+                    repo.chooseDelayedRewardAndComplete(sid, now)
                 }
-                val baseMsg = if (confirmed) {
-                    getString(R.string.mindstop_morning_act_completed_reward, RewardEngine.MORNING_ENERGY)
-                } else {
-                    getString(R.string.mindstop_morning_act_completed_plain)
+                if (snap != null && snap.changed) {
+                    MindstopAlarmScheduler.cancelAllStageTimers(this@MindstopMorningActivationActivity, sid)
+                    val bonusMsgRes = when (bonusResult) {
+                        MorningRepository.BonusClaimResult.SCHEDULED_AFTERNOON -> R.string.mindstop_morning_s3_bonus_claimed_afternoon
+                        MorningRepository.BonusClaimResult.CREDITED_NOW -> R.string.mindstop_morning_s3_bonus_claimed_now
+                        MorningRepository.BonusClaimResult.NO_DAILY_RULES -> R.string.mindstop_morning_s3_bonus_no_rules
+                        MorningRepository.BonusClaimResult.ALREADY_CLAIMED -> R.string.mindstop_morning_bonus_already_today
+                    }
+                    val baseMsg = if (confirmed) {
+                        getString(R.string.mindstop_morning_act_completed_reward, RewardEngine.MORNING_ENERGY)
+                    } else {
+                        getString(R.string.mindstop_morning_act_completed_plain)
+                    }
+                    Toast.makeText(
+                        this@MindstopMorningActivationActivity,
+                        "$baseMsg\n${getString(bonusMsgRes)}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    finish()
+                    return@launch
                 }
                 Toast.makeText(
                     this@MindstopMorningActivationActivity,
-                    "$baseMsg\n${getString(bonusMsgRes)}",
-                    Toast.LENGTH_LONG
+                    R.string.mindstop_morning_s3_state_refreshed_toast,
+                    Toast.LENGTH_SHORT
                 ).show()
-                finish()
-                return@launch
+                refreshSessionSilently()
+            } finally {
+                busy = false
+                binding.activationChooseBBtn.isEnabled = true
+                render()
             }
-            busy = false
-            render()
         }
     }
 
@@ -699,17 +908,23 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         val sid = sessionId.takeIf { it > 0L } ?: return
         if (busy) return
         busy = true
+        binding.activationChooseCBtn.isEnabled = false
         lifecycleScope.launch {
-            val (snap, confirmed) = withContext(Dispatchers.IO) {
-                repo.chooseSkipRewardAndComplete(sid, System.currentTimeMillis())
+            try {
+                val (snap, confirmed) = withContext(Dispatchers.IO) {
+                    repo.chooseSkipRewardAndComplete(sid, System.currentTimeMillis())
+                }
+                if (snap != null && snap.changed) {
+                    MindstopAlarmScheduler.cancelAllStageTimers(this@MindstopMorningActivationActivity, sid)
+                    showCompletedToastAndFinish(confirmed)
+                    return@launch
+                }
+                refreshSessionSilently()
+            } finally {
+                busy = false
+                binding.activationChooseCBtn.isEnabled = true
+                render()
             }
-            if (snap != null && snap.changed) {
-                MindstopAlarmScheduler.cancelAllStageTimers(this@MindstopMorningActivationActivity, sid)
-                showCompletedToastAndFinish(confirmed)
-                return@launch
-            }
-            busy = false
-            render()
         }
     }
 

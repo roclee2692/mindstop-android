@@ -1,8 +1,15 @@
 package app.mindstop.ui
 
+import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.format.DateFormat
+import android.view.KeyEvent
 import android.view.View
 import android.widget.Toast
 import androidx.activity.addCallback
@@ -98,7 +105,40 @@ class MindstopBlockActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         busy = false
+        pauseBlockedMediaAudio()
         refresh()
+    }
+
+    /**
+     * Politely pauses background media playback (e.g. Bilibili / Douyin video audio) when a
+     * supervised app is actively blocked. Exempt/allowed music apps never open this activity.
+     */
+    private fun pauseBlockedMediaAudio() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val now = SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .build()
+                if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                    binding.blockRoot.postDelayed({
+                        try {
+                            am.abandonAudioFocusRequest(req)
+                        } catch (_: Exception) {
+                        }
+                    }, 350L)
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun refresh() {

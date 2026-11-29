@@ -12,7 +12,82 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize" />
 
+    <!-- Pinned Sequential 3-Step Progress Strip (stays visible while scrolling Stage 2 / Stage 3) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="10dp">
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/activation_step1_pill"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
+
+            <TextView
+                android:id="@+id/activation_step1_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="9dp"
+                android:text="@string/mindstop_morning_step1_short"
+                android:textAppearance="?attr/textAppearanceLabelSmall" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/activation_step2_pill"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
+            android:layout_weight="1"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
+
+            <TextView
+                android:id="@+id/activation_step2_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="9dp"
+                android:text="@string/mindstop_morning_step2_short"
+                android:textAppearance="?attr/textAppearanceLabelSmall" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/activation_step3_pill"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
+
+            <TextView
+                android:id="@+id/activation_step3_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="9dp"
+                android:text="@string/mindstop_morning_step3_short"
+                android:textAppearance="?attr/textAppearanceLabelSmall" />
+        </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
+
     <ScrollView
+        android:id="@+id/activation_scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -22,78 +97,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="20dp">
-
-            <!-- Sequential 3-Step Progress Strip with explicit status labels -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/activation_step1_pill"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    app:cardCornerRadius="12dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
-
-                    <TextView
-                        android:id="@+id/activation_step1_text"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:paddingHorizontal="6dp"
-                        android:paddingVertical="9dp"
-                        android:text="@string/mindstop_morning_step1_short"
-                        android:textAppearance="?attr/textAppearanceLabelSmall" />
-                </com.google.android.material.card.MaterialCardView>
-
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/activation_step2_pill"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="3dp"
-                    android:layout_weight="1"
-                    app:cardCornerRadius="12dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
-
-                    <TextView
-                        android:id="@+id/activation_step2_text"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:paddingHorizontal="6dp"
-                        android:paddingVertical="9dp"
-                        android:text="@string/mindstop_morning_step2_short"
-                        android:textAppearance="?attr/textAppearanceLabelSmall" />
-                </com.google.android.material.card.MaterialCardView>
-
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/activation_step3_pill"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    app:cardCornerRadius="12dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
-
-                    <TextView
-                        android:id="@+id/activation_step3_text"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:paddingHorizontal="6dp"
-                        android:paddingVertical="9dp"
-                        android:text="@string/mindstop_morning_step3_short"
-                        android:textAppearance="?attr/textAppearanceLabelSmall" />
-                </com.google.android.material.card.MaterialCardView>
-            </LinearLayout>
+            android:paddingHorizontal="20dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="24dp">
 
             <!-- EXTENDED SLEEP PAUSED CARD -->
             <com.google.android.material.card.MaterialCardView
@@ -175,6 +181,7 @@
                         android:textColor="?attr/colorOnPrimaryContainer" />
 
                     <TextView
+                        android:id="@+id/activation_s1_reaction_hint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
@@ -182,11 +189,21 @@
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="?attr/colorOnPrimaryContainer" />
 
+                    <ProgressBar
+                        android:id="@+id/activation_start_stage2_progress"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="8dp"
+                        android:layout_marginTop="14dp"
+                        android:max="100"
+                        android:progress="0"
+                        android:visibility="gone" />
+
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/activation_start_stage2_btn"
                         android:layout_width="match_parent"
-                        android:layout_height="52dp"
-                        android:layout_marginTop="18dp"
+                        android:layout_height="54dp"
+                        android:layout_marginTop="8dp"
                         android:enabled="false"
                         android:text="@string/mindstop_morning_s1_unlock_btn" />
 
@@ -335,18 +352,27 @@
 
                     <!-- Optional Wakefulness Self-Rating (1..5) -->
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:text="@string/mindstop_morning_rating_prompt"
-                        android:textAppearance="?attr/textAppearanceLabelMedium"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/activation_rating_feedback"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/mindstop_morning_rating_helper"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <LinearLayout
                         android:id="@+id/activation_rating_row"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="8dp"
                         android:orientation="horizontal" />
 
                     <!-- Choice Picker Container (visible when rewardChoice == NONE) -->
@@ -427,10 +453,14 @@
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/activation_choose_b_btn"
-                                    style="@style/Widget.Material3.Button.TonalButton"
+                                    style="@style/Widget.Material3.Button.OutlinedButton"
                                     android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="10dp" />
+                                    android:layout_height="52dp"
+                                    android:layout_marginTop="12dp"
+                                    android:maxLines="1"
+                                    android:textColor="?attr/colorPrimary"
+                                    app:strokeColor="?attr/colorPrimary"
+                                    app:strokeWidth="1.5dp" />
                             </LinearLayout>
                         </com.google.android.material.card.MaterialCardView>
 
@@ -469,10 +499,18 @@
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <com.google.android.material.button.MaterialButton
+                            android:id="@+id/activation_s3_open_joy_btn"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:layout_marginTop="14dp"
+                            android:text="@string/mindstop_morning_s3_go_home_btn" />
+
+                        <com.google.android.material.button.MaterialButton
                             android:id="@+id/activation_complete_btn"
                             android:layout_width="match_parent"
                             android:layout_height="52dp"
-                            android:layout_marginTop="18dp"
+                            android:layout_marginTop="10dp"
                             android:text="@string/mindstop_morning_s3_complete_btn" />
                     </LinearLayout>
                 </LinearLayout>

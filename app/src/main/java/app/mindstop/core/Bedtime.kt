@@ -391,6 +391,21 @@ object BedtimeEngine {
         )
 
     /**
+     * Exact milliseconds remaining until [SleepDaySchedule.funEndMinutesOfDay] when [wallMs] falls
+     * in an evening pre-funEnd phase. Preserves local seconds and milliseconds so the floating
+     * countdown never resets to a whole minute on window events, screenshots, or 5s ticks.
+     */
+    fun remainingMsUntilFunEnd(settings: BedtimeSettings, wallMs: Long): Long? {
+        val eval = evaluateAtWall(settings, wallMs)
+        val mins = eval.minutesUntilFunEnd ?: return null
+        if (mins <= 0) return 0L
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = wallMs
+        val subMinuteMs = cal.get(Calendar.SECOND) * 1_000L + cal.get(Calendar.MILLISECOND)
+        return (mins * 60_000L - subMinuteMs).coerceAtLeast(0L)
+    }
+
+    /**
      * Decides whether [packageName] is subject to nighttime restriction (v0.3 §6).
      * Exempt essential apps and explicitly allowed night apps (reading/music/alarm) are never blocked.
      */

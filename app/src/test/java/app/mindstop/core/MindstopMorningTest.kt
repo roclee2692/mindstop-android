@@ -237,6 +237,7 @@ class MindstopMorningTest {
         val cfg = MorningV2Settings(
             stage1WindowMin = 20,
             stage1UnlockMin = 6,
+            stage1ReactionMin = 7,
             stage2DurationMin = 25,
             wakeCheckDelayMin = 4,
             wakeCheckWindowMin = 6,
@@ -248,6 +249,11 @@ class MindstopMorningTest {
             customPrepItems = "铺床,吃早饭"
         )
         assertEquals(cfg, MorningV2Settings.decode(cfg.encode()))
+        // Legacy 15-field format without ":reaction" still decodes with default 5m reaction window
+        val legacy = MorningV2Settings.decode("15|5|5|30|0|5|5|0|30|1|10|15|720|-1|喝水")
+        assertEquals(5, legacy.stage1UnlockMin)
+        assertEquals(5, legacy.stage1ReactionMin)
+        assertEquals("喝水", legacy.customPrepItems)
 
         val meta = MorningRuntimeMeta(
             stageToken = 7L,
@@ -368,14 +374,19 @@ class MindstopMorningTest {
 
     @Test
     fun stageOneRestoresOnlyTheOutstandingRingAtTheBoundary() {
-        val cfg = MorningV2Settings()
+        val cfg = MorningV2Settings() // unlock=5m, reaction=5m -> 2nd ring at +10m, timeout at +15m
         val start = 1000L
         val unlock = start + cfg.stage1UnlockMs
+        val secondRing = unlock + cfg.stage1ReactionMs
         val end = start + cfg.stage1WindowMs
-        for (now in listOf(unlock - 1, unlock, unlock + 1)) {
-            assertEquals(maxOf(now, unlock) to end, MorningActivationEngine.stage1RingTimes(start, cfg, now, false))
+        // At +5m unlock, gentle notify is in past/boundary while 2nd ring still waits until +10m!
+        assertEquals(unlock, MorningActivationEngine.stage1UnlockNotifyWall(start, cfg, start))
+        assertNull(MorningActivationEngine.stage1UnlockNotifyWall(start, cfg, unlock))
+        assertEquals(secondRing to end, MorningActivationEngine.stage1RingTimes(start, cfg, unlock, false))
+        for (now in listOf(secondRing - 1, secondRing, secondRing + 1)) {
+            assertEquals(maxOf(now, secondRing) to end, MorningActivationEngine.stage1RingTimes(start, cfg, now, false))
         }
-        assertEquals(null to end, MorningActivationEngine.stage1RingTimes(start, cfg, unlock, true))
+        assertEquals(null to end, MorningActivationEngine.stage1RingTimes(start, cfg, secondRing, true))
         assertEquals(null to end + 42L, MorningActivationEngine.stage1RingTimes(start, cfg, end + 42L, false))
     }
 

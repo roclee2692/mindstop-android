@@ -362,7 +362,8 @@ fun app.mindstop.data.IntentionEntity.toSessionIntent(): SessionIntent = Session
     minutes = minutes,
     baseUsedMs = baseUsedMs ?: 0L,
     status = status?.let { s -> IntentStatus.entries.firstOrNull { it.name == s } } ?: IntentStatus.ACTIVE,
-    wall = wall
+    wall = wall,
+    packageName = packageName
 )
 
 /** Splits a usage segment at local midnights so every row belongs to one day. */

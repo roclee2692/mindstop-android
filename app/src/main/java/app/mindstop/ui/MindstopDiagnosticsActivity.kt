@@ -100,6 +100,9 @@ class MindstopDiagnosticsActivity : AppCompatActivity() {
         binding.diagNotificationsButton.setOnClickListener {
             requestOrOpenNotifications()
         }
+        binding.diagFullscreenButton.setOnClickListener {
+            OemPermissionRouter.openFullScreenIntent(this)
+        }
         binding.diagExactAlarmButton.setOnClickListener {
             OemPermissionRouter.openExactAlarm(this)
         }
@@ -177,6 +180,10 @@ class MindstopDiagnosticsActivity : AppCompatActivity() {
 
         val notifOk = OemPermissionRouter.areNotificationsAllowed(this)
         binding.diagNotificationsStatus.text = statusText(notifOk)
+
+        val fullScreenOk = OemPermissionRouter.canUseFullScreenIntent(this)
+        binding.diagFullscreenStatus.text = statusText(fullScreenOk)
+        binding.diagFullscreenButton.isEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
         val exactAlarmOk = app.mindstop.service.MindstopAlarmScheduler.canScheduleExact(this)
         binding.diagExactAlarmStatus.text = statusText(exactAlarmOk)

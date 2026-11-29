@@ -230,5 +230,16 @@ class IntentionGateTest {
         val long = intent(10).copy(goal = "学习 Transformer 多头注意力机制并做笔记")
         assertTrue(long.goalSummary().length <= 17)
         assertTrue(long.goalSummary().endsWith("…"))
+        // Falls back cleanly to keywords when goal is omitted
+        val keywordsOnly = intent(10).copy(goal = "", keywords = "macbook 清洁键盘")
+        assertEquals("macbook 清洁键盘", keywordsOnly.goalSummary())
+    }
+
+    @Test
+    fun `switching to a different supervised app always triggers a new intention prompt`() {
+        val youtubeIntent = intent(10).copy(packageName = "com.google.android.youtube")
+        assertNull(IntentionGate.promptNeeded(youtubeIntent, 2 * MINUTE, "com.google.android.youtube"))
+        assertEquals(PromptMode.NEW, IntentionGate.promptNeeded(youtubeIntent, 2 * MINUTE, "com.xunmeng.pinduoduo"))
+        assertEquals(PromptMode.NEW, IntentionGate.promptNeeded(youtubeIntent, 2 * MINUTE, "tv.danmaku.bili"))
     }
 }

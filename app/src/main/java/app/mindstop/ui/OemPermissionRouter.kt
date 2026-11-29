@@ -35,6 +35,7 @@ object OemPermissionRouter {
         BATTERY,
         BACKGROUND_POPUP,
         NOTIFICATIONS,
+        FULL_SCREEN_INTENT,
         EXACT_ALARM,
     }
 
@@ -46,6 +47,12 @@ object OemPermissionRouter {
                 PackageManager.PERMISSION_GRANTED
         }
         return true
+    }
+
+    fun canUseFullScreenIntent(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        val nm = context.getSystemService(android.app.NotificationManager::class.java) ?: return true
+        return nm.canUseFullScreenIntent()
     }
 
     fun currentFamily(): OemFamily = OemProfile.classify(Build.MANUFACTURER, Build.BRAND)
@@ -114,6 +121,10 @@ object OemPermissionRouter {
             list += PermissionStep.NOTIFICATIONS
         }
 
+        if (includeExactAlarm && !canUseFullScreenIntent(context)) {
+            list += PermissionStep.FULL_SCREEN_INTENT
+        }
+
         if (includeExactAlarm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             !app.mindstop.service.MindstopAlarmScheduler.canScheduleExact(context)
         ) {
@@ -128,6 +139,7 @@ object OemPermissionRouter {
         PermissionStep.BATTERY -> context.getString(R.string.mindstop_oem_step_battery_short)
         PermissionStep.BACKGROUND_POPUP -> context.getString(R.string.mindstop_oem_step_bgpopup_short)
         PermissionStep.NOTIFICATIONS -> context.getString(R.string.mindstop_oem_step_notif_short)
+        PermissionStep.FULL_SCREEN_INTENT -> context.getString(R.string.mindstop_oem_step_fullscreen_short)
         PermissionStep.EXACT_ALARM -> context.getString(R.string.mindstop_oem_step_alarm_short)
     }
 
@@ -138,8 +150,24 @@ object OemPermissionRouter {
             PermissionStep.BATTERY -> openBatteryOptimization(context)
             PermissionStep.BACKGROUND_POPUP -> openBackgroundPopup(context)
             PermissionStep.NOTIFICATIONS -> openNotifications(context)
+            PermissionStep.FULL_SCREEN_INTENT -> openFullScreenIntent(context)
             PermissionStep.EXACT_ALARM -> openExactAlarm(context)
         }
+    }
+
+    fun openFullScreenIntent(context: Context) {
+        showGuideToast(context, context.getString(R.string.mindstop_oem_tip_fullscreen))
+        val candidates = ArrayList<Intent>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            candidates += Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:${context.packageName}".toUri())
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            candidates += Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        }
+        candidates += appDetailsIntent(context)
+        launchFirstAvailable(context, candidates)
     }
 
     fun openNotifications(context: Context) {

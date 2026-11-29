@@ -133,7 +133,7 @@ class MindstopAlarmReceiver : BroadcastReceiver() {
     }
 
     /**
-     * At +5m after first ring: unlocks "I am awake" button AND fires 2nd ring if still unconfirmed,
+     * After initial lock + reaction window (+10m by default): fires 2nd ring if still unconfirmed,
      * which also unlocks the low-weight "仍需休息一会儿" intentional sleep extension option.
      */
     private fun handleStage1SecondRing(context: Context, intent: Intent) {
@@ -154,8 +154,8 @@ class MindstopAlarmReceiver : BroadcastReceiver() {
                 postInfoNotification(
                     appCtx,
                     sessionId,
-                    appCtx.getString(R.string.mindstop_morning_check5_title),
-                    appCtx.getString(R.string.mindstop_morning_check5_body)
+                    appCtx.getString(R.string.mindstop_morning_s1_second_ring_title),
+                    appCtx.getString(R.string.mindstop_morning_s1_second_ring_body)
                 )
                 if (targetAlarmId > 0L && (alarm?.backupReminderEnabled ?: true)) {
                     launchAlarmService(appCtx, targetAlarmId, sessionId)
@@ -345,6 +345,7 @@ class MindstopAlarmReceiver : BroadcastReceiver() {
 
     private fun handleLegacyCheckin(context: Context, intent: Intent, action: String) {
         val sessionId = intent.getLongExtra(EXTRA_SESSION_ID, -1L)
+        val expectedToken = intent.getLongExtra(EXTRA_STAGE_TOKEN, -1L)
         if (sessionId <= 0L) return
         val pending = goAsync()
         val appCtx = context.applicationContext
@@ -353,12 +354,18 @@ class MindstopAlarmReceiver : BroadcastReceiver() {
                 val repo = MorningRepository(appCtx)
                 val session = repo.getSession(sessionId) ?: return@launch
                 if (!session.status.isStage1) return@launch
-                val (titleRes, bodyRes) = when (action) {
-                    ACTION_CHECK_5M -> R.string.mindstop_morning_check5_title to R.string.mindstop_morning_check5_body
-                    ACTION_BACKUP_REMIND -> R.string.mindstop_morning_backup_title to R.string.mindstop_morning_backup_body
-                    else -> R.string.mindstop_morning_check15_title to R.string.mindstop_morning_check15_body
+                val meta = repo.loadRuntimeMeta(sessionId)
+                if (expectedToken > 0L && meta.stageToken != expectedToken) return@launch
+                val settings = repo.loadSettings()
+                val (title, body) = when (action) {
+                    ACTION_CHECK_5M -> appCtx.getString(R.string.mindstop_morning_s1_unlock_notif_title) to
+                        appCtx.getString(R.string.mindstop_morning_s1_unlock_notif_body, settings.stage1ReactionMin)
+                    ACTION_BACKUP_REMIND -> appCtx.getString(R.string.mindstop_morning_backup_title) to
+                        appCtx.getString(R.string.mindstop_morning_backup_body)
+                    else -> appCtx.getString(R.string.mindstop_morning_check15_title) to
+                        appCtx.getString(R.string.mindstop_morning_check15_body)
                 }
-                postInfoNotification(appCtx, sessionId, appCtx.getString(titleRes), appCtx.getString(bodyRes))
+                postInfoNotification(appCtx, sessionId, title, body)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed posting legacy checkin $action", e)
             } finally {

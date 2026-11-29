@@ -11,17 +11,22 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Non touchable banner shown from the accessibility service for progressive reminders and
- * immediate exit reward feedback. Uses TYPE_ACCESSIBILITY_OVERLAY so it works without the draw
- * over apps permission. Plain Android views only (no Material components in service context).
+ * immediate exit reward feedback, plus a full-screen lock-screen alarm takeover fallback when
+ * HyperOS blocks background Activity starts. Uses TYPE_ACCESSIBILITY_OVERLAY so it works without
+ * the draw-over-apps permission. Plain Android views only (no Material components in service context).
  */
 class MindstopReminderOverlay(private val context: Context) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var view: View? = null
+    private var clockTick: Runnable? = null
 
     private val dismisser = Runnable { hide() }
 
@@ -220,8 +225,145 @@ class MindstopReminderOverlay(private val context: Context) {
         }
     }
 
+    /**
+     * Full-screen system-wide alarm takeover overlay rendered directly from AccessibilityService.
+     * Guarantees the user always sees a crisp, touchable alarm screen over both the lockscreen
+     * and any foreground app even when Android 14–16 / HyperOS suppresses background Activity launches.
+     */
+    @SuppressLint("InflateParams")
+    fun showFullScreenAlarmTakeover(
+        label: String,
+        subtitle: String,
+        dismissText: String,
+        openFullText: String,
+        onDismiss: () -> Unit,
+        onOpenFull: () -> Unit
+    ) {
+        hide()
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(0xFFF9F4E8.toInt())
+            setPadding(dp(28), dp(48), dp(28), dp(48))
+            isClickable = true
+        }
+
+        val clockView = TextView(context).apply {
+            text = timeFmt.format(Date())
+            textSize = 68f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(0xFF163628.toInt())
+            gravity = Gravity.CENTER
+        }
+        root.addView(clockView)
+
+        root.addView(TextView(context).apply {
+            text = label
+            textSize = 22f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(0xFF1F4B37.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, 0)
+        })
+
+        root.addView(TextView(context).apply {
+            text = subtitle
+            textSize = 14.5f
+            setTextColor(0xFF476859.toInt())
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(36))
+        })
+
+        val primaryBtn = TextView(context).apply {
+            text = dismissText
+            textSize = 16.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(16), dp(24), dp(16))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                setColor(0xFF1B6A4A.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener {
+                hide()
+                onDismiss()
+            }
+        }
+        root.addView(primaryBtn)
+
+        val secondaryBtn = TextView(context).apply {
+            text = openFullText
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(0xFF1B6A4A.toInt())
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(26).toFloat()
+                setColor(0x00000000)
+                setStroke(dp(1).coerceAtLeast(2), 0xFF1B6A4A.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(14)
+            }
+            setOnClickListener {
+                hide()
+                onOpenFull()
+            }
+        }
+        root.addView(secondaryBtn)
+
+        @Suppress("DEPRECATION")
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            flags,
+            PixelFormat.OPAQUE
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+
+        val tick = object : Runnable {
+            override fun run() {
+                if (view !== root) return
+                clockView.text = timeFmt.format(Date())
+                handler.postDelayed(this, 1_000L)
+            }
+        }
+
+        try {
+            windowManager.addView(root, params)
+            view = root
+            clockTick = tick
+            handler.postDelayed(tick, 1_000L)
+        } catch (_: Exception) {
+        }
+    }
+
     fun hide() {
         handler.removeCallbacks(dismisser)
+        clockTick?.let { handler.removeCallbacks(it) }
+        clockTick = null
         val current = view ?: return
         view = null
         try {

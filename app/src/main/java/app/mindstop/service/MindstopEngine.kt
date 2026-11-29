@@ -403,7 +403,8 @@ class MindstopEngine {
                             buildIntentionIntent(packageName, sessionId, mode),
                             reqCode + 2
                         )
-                    }
+                    },
+                    holdMs = 0L
                 )
                 scope.launch {
                     repo.logEvent("intention_launch_fallback", "$packageName ${mode.name}", trustedNow())
@@ -644,7 +645,8 @@ class MindstopEngine {
         val activeIntent = sessionId?.let { repo.sessionIntent(it) }
         val isActiveStudy = activeIntent != null &&
             activeIntent.purpose == IntentPurpose.STUDY &&
-            activeIntent.status == IntentStatus.ACTIVE
+            activeIntent.status == IntentStatus.ACTIVE &&
+            (activeIntent.packageName.isBlank() || activeIntent.packageName == packageName)
 
         val openDelta = accountant.openDurationMs(nowElapsed)
         val daily = repo.dailyTotals(dayKey).toMutableMap()
@@ -745,8 +747,8 @@ class MindstopEngine {
                     packageName, verdict, rules, exempt, dayKey, sessionId,
                     if (isActiveStudy) allSession else session,
                     nowElapsed, nowWall, foregroundChanged, isActiveStudy,
-                    nightFunLeftMs = if (nightRestricted && bedtimeEval.minutesUntilFunEnd != null && bedtimeEval.phase in setOf(BedtimePhase.WIND_DOWN_PREP, BedtimePhase.WIND_DOWN_COUNTDOWN)) {
-                        bedtimeEval.minutesUntilFunEnd * 60_000L
+                    nightFunLeftMs = if (nightRestricted && bedtimeEval.phase in setOf(BedtimePhase.WIND_DOWN_PREP, BedtimePhase.WIND_DOWN_COUNTDOWN)) {
+                        BedtimeEngine.remainingMsUntilFunEnd(bedtime, nowWall)
                     } else null
                 )
             } else {
@@ -835,7 +837,7 @@ class MindstopEngine {
         val promptOn = repo.isIntentionPromptEnabled()
         val intent = if (promptOn && sessionId != null) repo.sessionIntent(sessionId) else null
         if (promptOn && sessionId != null) {
-            val mode = IntentionGate.promptNeeded(intent, sessionUsed)
+            val mode = IntentionGate.promptNeeded(intent, sessionUsed, packageName)
             if (mode != null) {
                 hideSessionOverlay()
                 if (mode == PromptMode.EXTEND && intent != null) {
@@ -867,7 +869,7 @@ class MindstopEngine {
         val quotaRemaining = if (isActiveStudy) null else verdict.remainingMs
         val effectiveQuota = listOfNotNull(quotaRemaining, nightFunLeftMs).minOrNull()
         val target = SessionCountdown.targetMs(intent?.planRemainingMs(sessionUsed), effectiveQuota)
-        val showGoal = intent != null && intent.purpose.hasGoal && intent.goal.isNotBlank()
+        val showGoal = intent != null && intent.purpose.hasGoal && intent.displayGoal.isNotBlank()
         val model = MindstopSessionOverlay.Model(
             goal = intent?.goal.orEmpty(),
             goalSummary = intent?.goalSummary().orEmpty(),
@@ -954,7 +956,7 @@ class MindstopEngine {
         val leftMinutes = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L).toInt()
         return when {
             !node.lastStretch -> service.getString(neth.iecal.curbox.R.string.mindstop_remind_plan_left, leftMinutes)
-            plan.purpose.hasGoal && plan.goal.isNotBlank() ->
+            plan.purpose.hasGoal && plan.displayGoal.isNotBlank() ->
                 service.getString(neth.iecal.curbox.R.string.mindstop_remind_last_goal, leftMinutes, plan.goalSummary(24))
             else -> service.getString(neth.iecal.curbox.R.string.mindstop_remind_last_video, leftMinutes)
         }
@@ -1072,30 +1074,50 @@ class MindstopEngine {
                     val alarmId = intent.getLongExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, -1L)
                     val sessionId = intent.getLongExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, -1L)
                     if (alarmId <= 0L) return
+                    val ringIntent = Intent(service, app.mindstop.ui.MindstopAlarmRingActivity::class.java).apply {
+                        putExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, alarmId)
+                        putExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, sessionId)
+                    }
+                    val reqCode = ((alarmId xor sessionId).toInt() and 0x3FFF) + 65_000
                     mainHandler.postDelayed({
-                        if (destroyed || openedRingSessionId == sessionId) return@postDelayed
-                        val ringIntent = Intent(service, app.mindstop.ui.MindstopAlarmRingActivity::class.java).apply {
-                            putExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, alarmId)
-                            putExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, sessionId)
-                        }
-                        val reqCode = ((alarmId xor sessionId).toInt() and 0x3FFF) + 65_000
+                        if (destroyed || openedRingSessionId == sessionId || !MindstopAlarmService.isRinging()) return@postDelayed
                         BackgroundActivityLauncher.launch(service, ringIntent, reqCode)
-                        // Ultimate safety net: if MindstopAlarmRingActivity still hasn't resumed 800ms later,
-                        // display a persistent touchable overlay button directly from AccessibilityService.
+                        // Bulletproof global full-screen takeover: if HyperOS suppresses the background
+                        // Activity on lockscreen or while unlocked, render a full-screen touchable alarm
+                        // screen directly from AccessibilityService within ~650ms total.
                         mainHandler.postDelayed({
-                            if (destroyed || openedRingSessionId == sessionId) return@postDelayed
+                            if (destroyed || openedRingSessionId == sessionId || !MindstopAlarmService.isRinging()) return@postDelayed
                             alarmOverlayShowing = true
-                            reminderOverlay.showActionBanner(
-                                title = service.getString(neth.iecal.curbox.R.string.mindstop_morning_overlay_ringing_title),
-                                actionText = service.getString(neth.iecal.curbox.R.string.mindstop_morning_ring_open_btn),
-                                onAction = {
+                            reminderOverlay.showFullScreenAlarmTakeover(
+                                label = service.getString(neth.iecal.curbox.R.string.mindstop_morning_overlay_ringing_title),
+                                subtitle = service.getString(neth.iecal.curbox.R.string.mindstop_morning_overlay_ringing_sub),
+                                dismissText = service.getString(neth.iecal.curbox.R.string.mindstop_morning_overlay_mute_stage1_btn),
+                                openFullText = service.getString(neth.iecal.curbox.R.string.mindstop_morning_ring_open_btn),
+                                onDismiss = {
+                                    alarmOverlayShowing = false
+                                    try {
+                                        val muteIntent = Intent(service, MindstopAlarmService::class.java).apply {
+                                            action = MindstopAlarmService.ACTION_DISMISS_FROM_NOTIFICATION
+                                            putExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, alarmId)
+                                            putExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, sessionId)
+                                        }
+                                        service.startService(muteIntent)
+                                    } catch (_: Exception) {
+                                        MindstopAlarmService.stop(service, sessionId)
+                                    }
+                                    val actIntent = Intent(service, app.mindstop.ui.MindstopMorningActivationActivity::class.java).apply {
+                                        putExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, alarmId)
+                                        putExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, sessionId)
+                                    }
+                                    BackgroundActivityLauncher.launch(service, actIntent, reqCode + 2)
+                                },
+                                onOpenFull = {
                                     alarmOverlayShowing = false
                                     BackgroundActivityLauncher.launch(service, ringIntent, reqCode + 1)
-                                },
-                                holdMs = 0L
+                                }
                             )
-                        }, 800L)
-                    }, 550L)
+                        }, 350L)
+                    }, 300L)
                 }
             }
         }

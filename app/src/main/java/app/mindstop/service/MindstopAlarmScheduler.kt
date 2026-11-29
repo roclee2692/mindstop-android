@@ -93,13 +93,23 @@ object MindstopAlarmScheduler {
     ) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-        // At +5m (stage1UnlockMs): unlocks "I am awake" button & triggers 2nd ring (unlocking extended sleep).
-        val (tUnlock, nextTimeoutAt) = MorningActivationEngine.stage1RingTimes(stage1StartWall, settings, nowWall, reminderDelivered)
-        if (tUnlock != null) {
+        // At +5m (stage1UnlockMs): gentle notification ONLY (no loud ring!) giving the user a 5m reaction window.
+        val tUnlockNotify = MorningActivationEngine.stage1UnlockNotifyWall(stage1StartWall, settings, nowWall)
+        if (tUnlockNotify != null) {
+            setExactWithFallback(
+                am,
+                tUnlockNotify,
+                stagePendingIntent(context, MindstopAlarmReceiver.ACTION_CHECK_5M, sessionId, alarmId, stageToken, 0L)
+            )
+        }
+
+        // At +10m (stage1UnlockMs + stage1ReactionMs): triggers 2nd ring (unlocking extended sleep) if still unconfirmed.
+        val (tSecondRing, nextTimeoutAt) = MorningActivationEngine.stage1RingTimes(stage1StartWall, settings, nowWall, reminderDelivered)
+        if (tSecondRing != null) {
             setAlarmClockWithFallback(
                 context,
                 am,
-                tUnlock,
+                tSecondRing,
                 stagePendingIntent(context, MindstopAlarmReceiver.ACTION_STAGE1_SECOND_RING, sessionId, alarmId, stageToken, 0L)
             )
         }
@@ -291,6 +301,7 @@ object MindstopAlarmScheduler {
     )
 
     internal fun keepStageTimer(action: String, state: MorningState?, meta: MorningRuntimeMeta?): Boolean = when (action) {
+        MindstopAlarmReceiver.ACTION_CHECK_5M -> state?.isStage1 == true
         MindstopAlarmReceiver.ACTION_STAGE1_SECOND_RING -> state?.isStage1 == true && meta?.stage1ReminderDelivered == false
         MindstopAlarmReceiver.ACTION_STAGE1_TIMEOUT_RING -> state?.isStage1 == true
         MindstopAlarmReceiver.ACTION_EXTENDED_SLEEP_RESUME -> state == MorningState.EXTENDED_SLEEP

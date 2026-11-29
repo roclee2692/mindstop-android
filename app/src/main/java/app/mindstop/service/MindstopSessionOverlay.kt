@@ -181,9 +181,14 @@ class MindstopSessionOverlay(private val context: Context, private val actions: 
         } else {
             when (position) {
                 OverlayPosition.TOP -> {
-                    // Tucked right of center below status bar to stay clear of top search inputs.
-                    defaultX = (sw * 0.45f).toInt().coerceAtLeast(dp(12))
-                    defaultY = if (orientationKey() == "land") dp(14) else dp(88)
+                    // Landscape defaults to top-right corner to keep centered video titles/danmaku clear.
+                    val isLand = orientationKey() == "land"
+                    defaultX = if (isLand) {
+                        (sw - dp(156)).coerceAtLeast(dp(12))
+                    } else {
+                        (sw * 0.45f).toInt().coerceAtLeast(dp(12))
+                    }
+                    defaultY = if (isLand) dp(12) else dp(88)
                 }
                 OverlayPosition.MIDDLE -> {
                     defaultX = (sw * 0.58f).toInt().coerceAtLeast(dp(12))
@@ -336,15 +341,17 @@ class MindstopSessionOverlay(private val context: Context, private val actions: 
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(12))
+            elevation = dp(8).toFloat()
             background = GradientDrawable().apply {
                 cornerRadius = dp(18).toFloat()
-                setColor(0xF2173427.toInt())
-                setStroke(dp(1), 0x667CDAA9)
+                setColor(0xFA142E22.toInt())
+                setStroke(dp(1).coerceAtLeast(1), 0x997CDAA9.toInt())
             }
         }
         fillPanel(box, m)
         val (sw, sh) = screenSize()
         val lpPill = pillParams
+        val pillH = pill?.height?.takeIf { it > 0 } ?: dp(40)
         val panelParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -356,11 +363,11 @@ class MindstopSessionOverlay(private val context: Context, private val actions: 
         ).apply {
             if (lpPill != null && lpPill.y > sh / 2) {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                y = (sh - lpPill.y + dp(8)).coerceIn(dp(48), (sh / 2).coerceAtLeast(dp(64)))
+                y = (sh - lpPill.y + dp(10)).coerceIn(dp(48), (sh / 2).coerceAtLeast(dp(64)))
             } else {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                val topBase = (lpPill?.y ?: dp(88)) + dp(46)
-                y = topBase.coerceIn(dp(48), (sh - dp(240)).coerceAtLeast(dp(48)))
+                val topBase = (lpPill?.y ?: dp(88)) + pillH + dp(10)
+                y = topBase.coerceIn(dp(56), (sh - dp(240)).coerceAtLeast(dp(56)))
             }
         }
         box.setOnTouchListener { _, event ->
@@ -386,16 +393,19 @@ class MindstopSessionOverlay(private val context: Context, private val actions: 
     }
 
     private fun fillPanel(box: LinearLayout, m: Model) {
+        val displayGoal = m.goal.ifBlank { m.keywords }
         box.addView(label(
-            if (m.goal.isBlank()) context.getString(R.string.mindstop_overlay_no_goal)
-            else context.getString(R.string.mindstop_overlay_goal, m.goal),
+            if (displayGoal.isBlank()) context.getString(R.string.mindstop_overlay_no_goal)
+            else context.getString(R.string.mindstop_overlay_goal, displayGoal),
             bold = true
         ))
         if (m.keywords.isNotBlank()) {
-            box.addView(label(context.getString(R.string.mindstop_overlay_keywords, m.keywords), bold = false))
+            if (m.goal.isNotBlank()) {
+                box.addView(label(context.getString(R.string.mindstop_overlay_keywords, m.keywords), bold = false))
+            }
             box.addView(action(R.string.mindstop_overlay_copy) { copyKeywords(m.keywords) })
         }
-        if (m.goal.isNotBlank()) {
+        if (displayGoal.isNotBlank()) {
             box.addView(action(R.string.mindstop_overlay_done) {
                 removePanel()
                 actions.onGoalDone()

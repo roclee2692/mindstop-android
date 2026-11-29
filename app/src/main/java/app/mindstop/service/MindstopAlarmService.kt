@@ -78,6 +78,7 @@ class MindstopAlarmService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var screenWakeLock: PowerManager.WakeLock? = null
     private var rampStep = 0
     private var rampTotalSteps = 1
 
@@ -331,13 +332,28 @@ class MindstopAlarmService : Service() {
         vibrator = null
     }
 
+    @Suppress("DEPRECATION")
     private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mindstop:morning_alarm")
-        wl.setReferenceCounted(false)
-        wl.acquire(MAX_RING_MS)
-        wakeLock = wl
+        if (wakeLock?.isHeld != true) {
+            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mindstop:morning_alarm")
+            wl.setReferenceCounted(false)
+            wl.acquire(MAX_RING_MS)
+            wakeLock = wl
+        }
+        try {
+            screenWakeLock?.let { if (it.isHeld) it.release() }
+            val swl = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                    PowerManager.ON_AFTER_RELEASE,
+                "mindstop:morning_alarm_screen"
+            )
+            swl.setReferenceCounted(false)
+            swl.acquire(20_000L)
+            screenWakeLock = swl
+        } catch (_: Exception) {
+        }
     }
 
     override fun onDestroy() {
@@ -351,6 +367,7 @@ class MindstopAlarmService : Service() {
         stopVibration()
         try {
             wakeLock?.let { if (it.isHeld) it.release() }
+            screenWakeLock?.let { if (it.isHeld) it.release() }
         } catch (_: Exception) {
         }
         scope.cancel()

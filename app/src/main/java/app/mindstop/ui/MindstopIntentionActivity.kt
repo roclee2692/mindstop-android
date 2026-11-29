@@ -347,7 +347,7 @@ class MindstopIntentionActivity : AppCompatActivity() {
         val needGoal = mode == PromptMode.NEW && (
             selected == IntentPurpose.STUDY ||
                 (isShoppingApp && shoppingIntentType == ShoppingIntentType.PLANNED_BUY)
-            ) && goalText().isBlank()
+            ) && goalText().isBlank() && keywordsText().isBlank()
         val (label, ready) = when {
             selected == null -> getString(R.string.mindstop_start_pick_purpose) to false
             !choice.valid -> getString(R.string.mindstop_start_pick_time) to false
@@ -371,8 +371,9 @@ class MindstopIntentionActivity : AppCompatActivity() {
             isShoppingApp && shopType == ShoppingIntentType.PLANNED_BUY -> {
                 val budgetRaw = binding.intentionShopBudget.text?.toString()?.trim().orEmpty()
                 val must = binding.intentionShopMustHaves.text?.toString()?.trim().orEmpty()
+                val itemTitle = goalText().ifBlank { keywordsText() }
                 listOfNotNull(
-                    goalText().takeIf { it.isNotBlank() },
+                    itemTitle.takeIf { it.isNotBlank() },
                     budgetRaw.takeIf { it.isNotBlank() }?.let { "¥$it" },
                     must.takeIf { it.isNotBlank() }
                 ).joinToString(" · ")
@@ -396,9 +397,10 @@ class MindstopIntentionActivity : AppCompatActivity() {
                 if (mode == PromptMode.EXTEND) {
                     repo.extendIntention(sessionId, choice.minutes ?: 0, now)
                 } else {
-                    if (isShoppingApp && shopType == ShoppingIntentType.PLANNED_BUY && goalText().isNotBlank()) {
+                    val shoppingItemName = goalText().ifBlank { keywordsText() }
+                    if (isShoppingApp && shopType == ShoppingIntentType.PLANNED_BUY && shoppingItemName.isNotBlank()) {
                         shoppingRepo.createTask(
-                            itemName = goalText(),
+                            itemName = shoppingItemName,
                             purpose = appLabel,
                             budgetCents = budgetCents,
                             mustHaves = mustHaves,

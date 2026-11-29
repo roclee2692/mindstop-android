@@ -159,4 +159,22 @@ class MindstopBedtimeV03Test {
         assertEquals(5, (lateGrant as RewardGrantDecision.Grant).pending.energy)
         assertFalse(lateGrant.pending.isFull)
     }
+
+    @Test
+    fun remainingMsUntilFunEndPreservesSecondsWithoutResettingToWholeMinute() {
+        val s = defaultEnabledSettings() // workday funEnd = 22:50
+        fun wallAt(hour: Int, min: Int, sec: Int, ms: Int = 0): Long =
+            java.util.Calendar.getInstance().apply {
+                // 2026-11-26 is Thursday (workday)
+                set(2026, java.util.Calendar.NOVEMBER, 26, hour, min, sec)
+                set(java.util.Calendar.MILLISECOND, ms)
+            }.timeInMillis
+
+        assertEquals(60_000L, BedtimeEngine.remainingMsUntilFunEnd(s, wallAt(22, 49, 0)))
+        assertEquals(57_000L, BedtimeEngine.remainingMsUntilFunEnd(s, wallAt(22, 49, 3)))
+        assertEquals(14_800L, BedtimeEngine.remainingMsUntilFunEnd(s, wallAt(22, 49, 45, 200)))
+        assertEquals(500L, BedtimeEngine.remainingMsUntilFunEnd(s, wallAt(22, 49, 59, 500)))
+        assertEquals(0L, BedtimeEngine.remainingMsUntilFunEnd(s, wallAt(22, 50, 0)))
+        assertNull(BedtimeEngine.remainingMsUntilFunEnd(s, wallAt(21, 30, 0)))
+    }
 }

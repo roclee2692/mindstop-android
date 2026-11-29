@@ -92,6 +92,7 @@ class MindstopMorningActivity : AppCompatActivity() {
                         OemPermissionRouter.openNotifications(this)
                     }
                 }
+                !OemPermissionRouter.canUseFullScreenIntent(this) -> OemPermissionRouter.openFullScreenIntent(this)
                 !MindstopAlarmScheduler.canScheduleExact(this) -> OemPermissionRouter.openExactAlarm(this)
                 pm != null && !pm.isIgnoringBatteryOptimizations(packageName) -> OemPermissionRouter.openBatteryOptimization(this)
                 else -> startActivity(Intent(this, MindstopDiagnosticsActivity::class.java))
@@ -143,6 +144,9 @@ class MindstopMorningActivity : AppCompatActivity() {
         }
         if (!OemPermissionRouter.areNotificationsAllowed(this)) {
             issues.add(getString(R.string.mindstop_morning_health_notif))
+        }
+        if (!OemPermissionRouter.canUseFullScreenIntent(this)) {
+            issues.add(getString(R.string.mindstop_morning_health_fullscreen))
         }
         val pm = getSystemService(PowerManager::class.java)
         if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
@@ -240,6 +244,7 @@ class MindstopMorningActivity : AppCompatActivity() {
 
             val s1Window = numField(R.string.mindstop_morning_cfg_s1_window, current.stage1WindowMin)
             val s1Unlock = numField(R.string.mindstop_morning_cfg_s1_unlock, current.stage1UnlockMin)
+            val s1Reaction = numField(R.string.mindstop_morning_cfg_s1_reaction, current.stage1ReactionMin)
             val s1Repeat = numField(R.string.mindstop_morning_cfg_s1_repeat, current.stage1RepeatIntervalMin)
             val latestWake = EditText(this@MindstopMorningActivity).apply {
                 setHint(R.string.mindstop_morning_cfg_latest_wake)
@@ -273,7 +278,7 @@ class MindstopMorningActivity : AppCompatActivity() {
             }
 
             listOf(
-                s1Window, s1Unlock, s1Repeat, latestWake,
+                s1Window, s1Unlock, s1Reaction, s1Repeat, latestWake,
                 s2Duration, s2MinPrep, wcDelay, wcWindow,
                 stepSwitch, stepThreshold, s3Switch, s3Instant,
                 delayedUnlock, customPrep
@@ -289,6 +294,7 @@ class MindstopMorningActivity : AppCompatActivity() {
                     val updated = MorningV2Settings(
                         stage1WindowMin = s1Window.text?.toString()?.toIntOrNull()?.coerceIn(5, 60) ?: current.stage1WindowMin,
                         stage1UnlockMin = s1Unlock.text?.toString()?.toIntOrNull()?.coerceIn(1, 30) ?: current.stage1UnlockMin,
+                        stage1ReactionMin = s1Reaction.text?.toString()?.toIntOrNull()?.coerceIn(1, 30) ?: current.stage1ReactionMin,
                         stage1RepeatIntervalMin = s1Repeat.text?.toString()?.toIntOrNull()?.coerceIn(2, 30) ?: current.stage1RepeatIntervalMin,
                         stage2DurationMin = s2Duration.text?.toString()?.toIntOrNull()?.coerceIn(5, 90) ?: current.stage2DurationMin,
                         stage2MinPrepMin = s2MinPrep.text?.toString()?.toIntOrNull()?.coerceIn(0, 60) ?: current.stage2MinPrepMin,

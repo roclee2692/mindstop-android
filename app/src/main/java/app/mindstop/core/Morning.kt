@@ -128,6 +128,8 @@ enum class MorningJoyPreset(val code: String) {
 data class MorningV2Settings(
     val stage1WindowMin: Int = 15,
     val stage1UnlockMin: Int = 5,
+    /** Grace / reaction window after Stage 2 unlocks before 2nd ring fires (default 5 min). */
+    val stage1ReactionMin: Int = 5,
     val stage1RepeatIntervalMin: Int = 5,
     val stage2DurationMin: Int = 30,
     /** Optional minimum Stage 2 prep time before early completion (default 0 = no forced wait). */
@@ -152,6 +154,7 @@ data class MorningV2Settings(
 ) {
     val stage1WindowMs: Long get() = stage1WindowMin.coerceIn(5, 60) * 60_000L
     val stage1UnlockMs: Long get() = stage1UnlockMin.coerceIn(1, stage1WindowMin.coerceAtLeast(1)) * 60_000L
+    val stage1ReactionMs: Long get() = stage1ReactionMin.coerceIn(1, 30) * 60_000L
     val stage1RepeatMs: Long get() = stage1RepeatIntervalMin.coerceIn(2, 30) * 60_000L
     val stage2DurationMs: Long get() = stage2DurationMin.coerceIn(5, 90) * 60_000L
     val stage2MinPrepMs: Long get() = stage2MinPrepMin.coerceIn(0, 60) * 60_000L
@@ -161,7 +164,7 @@ data class MorningV2Settings(
 
     fun encode(): String = listOf(
         stage1WindowMin,
-        stage1UnlockMin,
+        "$stage1UnlockMin:$stage1ReactionMin",
         stage1RepeatIntervalMin,
         stage2DurationMin,
         stage2MinPrepMin,
@@ -182,9 +185,13 @@ data class MorningV2Settings(
             if (raw.isNullOrBlank()) return MorningV2Settings()
             val p = raw.split('|', limit = 15)
             if (p.size < 14) return MorningV2Settings()
+            val unlockParts = p[1].split(':', limit = 2)
+            val unlockMin = unlockParts[0].toIntOrNull()?.coerceIn(1, 30) ?: 5
+            val reactionMin = unlockParts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 30) ?: 5
             return MorningV2Settings(
                 stage1WindowMin = p[0].toIntOrNull()?.coerceIn(5, 60) ?: 15,
-                stage1UnlockMin = p[1].toIntOrNull()?.coerceIn(1, 30) ?: 5,
+                stage1UnlockMin = unlockMin,
+                stage1ReactionMin = reactionMin,
                 stage1RepeatIntervalMin = p[2].toIntOrNull()?.coerceIn(2, 30) ?: 5,
                 stage2DurationMin = p[3].toIntOrNull()?.coerceIn(5, 90) ?: 30,
                 stage2MinPrepMin = p[4].toIntOrNull()?.coerceIn(0, 60) ?: 0,
@@ -637,13 +644,27 @@ object MorningActivationEngine {
         )
     }
 
-    /** Restore at most one missed ring. Overtime takes precedence once the wake window ends. */
+    /**
+     * Computes Stage 1 ring schedule with a calm reaction window after unlock:
+     * - [start] + stage1UnlockMs (+5m): unlocks press-and-hold Stage 2 entry (gentle notification only, NO loud ring!)
+     * - [start] + stage1UnlockMs + stage1ReactionMs (+10m): fires 2nd alarm & unlocks Extended Sleep if still in Stage 1
+     * - [start] + stage1WindowMs (+15m): overtime repeat ring
+     * Restores at most one missed ring; overtime takes precedence once the wake window ends.
+     */
     fun stage1RingTimes(start: Long, settings: MorningV2Settings, now: Long, reminderDelivered: Boolean): Pair<Long?, Long> {
-        val unlock = start + settings.stage1UnlockMs
+        val secondRingAt = start + settings.stage1UnlockMs + settings.stage1ReactionMs
         val end = start + settings.stage1WindowMs
-        val second = if (!reminderDelivered && now < end && unlock < end) maxOf(unlock, now) else null
+        val second = if (!reminderDelivered && now < end && secondRingAt < end) maxOf(secondRingAt, now) else null
         return second to maxOf(end, now)
     }
+
+    /** Gentle unlock notification timestamp (+5m) when still in the future. */
+    fun stage1UnlockNotifyWall(start: Long, settings: MorningV2Settings, now: Long): Long? {
+        val unlock = start + settings.stage1UnlockMs
+        return if (unlock > now + 1_000L) unlock else null
+    }
+
+    const val STAGE1_HOLD_TO_STAGE2_MS = 2_000L
 
     fun instantRewardTimerWall(meta: MorningRuntimeMeta, now: Long): Long? =
         meta.instantRewardEndWall.takeIf { meta.rewardChoice == MorningRewardChoice.INSTANT && it > 0L }
