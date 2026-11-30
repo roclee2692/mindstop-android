@@ -457,4 +457,53 @@ class MindstopMorningTest {
             meta.copy(rewardChoice = MorningRewardChoice.INSTANT)))
         assertFalse(MindstopAlarmScheduler.keepStageTimer(end, MorningState.COMPLETED, meta))
     }
+
+    @Test
+    fun staleOrEditedScheduledTriggerIsRejectedByAlarmPlanner() {
+        // 2026-11-30 is Monday (workday). Alarm was edited from 06:00 to 06:30.
+        val mon0600 = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 30, 6, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val mon0630 = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 30, 6, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val sun0630 = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 29, 6, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val workdayAlarm = MorningAlarm(id = 2L, hour = 6, minute = 30, repeatDaysMask = MorningAlarm.WORKDAYS_MASK)
+        // Ghost 06:00 trigger MUST be rejected when alarm is set to 06:30
+        assertFalse(MorningAlarmPlanner.matchesScheduledTrigger(workdayAlarm, mon0600, mon0600))
+        // Wrong weekday (Sunday) MUST be rejected for workday alarm
+        assertFalse(MorningAlarmPlanner.matchesScheduledTrigger(workdayAlarm, sun0630, sun0630))
+        // Exact matching Monday 06:30 trigger (even with 30s Doze jitter) MUST pass
+        assertTrue(MorningAlarmPlanner.matchesScheduledTrigger(workdayAlarm, mon0630, mon0630 + 30_000L))
+    }
+
+    @Test
+    fun manualWakeCheckCannotBypassWaitingWindowWhileStepProofCan() {
+        val session = MorningActivationEngine.onRingStarted(MorningAlarm(), 1L, 1L)
+            .copy(status = MorningState.STAGE2_PREP)
+        val waitingMeta = MorningRuntimeMeta(
+            wakeCheckToken = 2L,
+            wakeCheckState = WakeCheckSubState.WAITING,
+            wakeCheckPromptWall = 300_000L
+        )
+        // Manual confirmation MUST be rejected during WAITING (before 5m prompt opens)
+        assertFalse(MorningActivationEngine.confirmSilentWakeCheck(session, waitingMeta, 2L, 60_000L).changed)
+        // Hardware step proof auto-confirm MAY pass during WAITING
+        val stepPass = MorningActivationEngine.confirmSilentWakeCheck(
+            session, waitingMeta, 2L, 60_000L, allowDuringWaiting = true
+        )
+        assertTrue(stepPass.changed)
+        assertEquals(WakeCheckSubState.CONFIRMED, stepPass.meta.wakeCheckState)
+
+        // isTestSession survives encode/decode round-trip
+        val testMeta = MorningRuntimeMeta(isTestSession = true)
+        assertTrue(MorningRuntimeMeta.decode(testMeta.encode()).isTestSession)
+        assertFalse(MorningRuntimeMeta.decode(MorningRuntimeMeta().encode()).isTestSession)
+    }
 }

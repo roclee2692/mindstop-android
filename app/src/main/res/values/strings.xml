@@ -1613,8 +1613,14 @@
     <string name="mindstop_oem_step_notif_short">Notifications</string>
     <string name="mindstop_oem_tip_notifications">Allow notifications so lock screen alarms and silent wake checks are never silenced by the system.</string>
     <string name="mindstop_morning_health_fix_btn">Fix permissions now</string>
-    <string name="mindstop_morning_alarm_stages_3">3 stages %1$d+%2$d+%3$d min</string>
-    <string name="mindstop_morning_alarm_stages_2">2 stages %1$d+%2$d min</string>
+    <string name="mindstop_morning_alarm_stages_3">3 stages %1$d/%2$d/%3$dm</string>
+    <string name="mindstop_morning_alarm_stages_2">2 stages %1$d/%2$dm</string>
+    <string name="mindstop_morning_alarm_status_off">Off</string>
+    <string name="mindstop_morning_alarm_status_skipped_today">Completed today · next ring will auto skip</string>
+    <string name="mindstop_morning_alarm_next_soon">Next ring in under 1 min</string>
+    <string name="mindstop_morning_alarm_next_mins">Next ring in %1$d min</string>
+    <string name="mindstop_morning_alarm_next_hours">Next ring in %1$dh %2$dm</string>
+    <string name="mindstop_morning_alarm_next_days">Next ring in %1$dd %2$dh</string>
     <string name="mindstop_morning_alarm_meta_v2">%1$s · %2$s · %3$s · %4$s</string>
     <string name="mindstop_diag_exact_alarm">Exact alarm permission (timely morning alarm)</string>
     <string name="mindstop_morning_title">Morning activation and alarms</string>

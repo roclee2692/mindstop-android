@@ -46,6 +46,7 @@ class MindstopAlarmReceiver : BroadcastReceiver() {
         const val EXTRA_ALARM_ID = "app.mindstop.extra.ALARM_ID"
         const val EXTRA_SESSION_ID = "app.mindstop.extra.MORNING_SESSION_ID"
         const val EXTRA_IS_SNOOZE = "app.mindstop.extra.IS_SNOOZE"
+        const val EXTRA_IS_TEST_RING = "app.mindstop.extra.IS_TEST_RING"
         const val EXTRA_SCHEDULED_WALL = "app.mindstop.extra.SCHEDULED_WALL"
         const val EXTRA_STAGE_TOKEN = "app.mindstop.extra.STAGE_TOKEN"
         const val EXTRA_WAKE_CHECK_TOKEN = "app.mindstop.extra.WAKE_CHECK_TOKEN"
@@ -99,19 +100,29 @@ class MindstopAlarmReceiver : BroadcastReceiver() {
         val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
         if (alarmId <= 0L) return
         val isSnooze = intent.getBooleanExtra(EXTRA_IS_SNOOZE, false)
-        val scheduledWall = intent.getLongExtra(EXTRA_SCHEDULED_WALL, System.currentTimeMillis())
+        val isTestRing = intent.getBooleanExtra(EXTRA_IS_TEST_RING, false)
+        val scheduledWall = intent.getLongExtra(EXTRA_SCHEDULED_WALL, 0L)
         val pending = goAsync()
         val appCtx = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val repo = MorningRepository(appCtx)
                 val alarm = repo.getAlarm(alarmId) ?: return@launch
-                if (!alarm.enabled && !isSnooze) return@launch
+                if (!alarm.enabled && !isSnooze && !isTestRing) return@launch
                 val now = System.currentTimeMillis()
-                if (!isSnooze && alarm.repeatDaysMask != MorningAlarm.ONCE_MASK) {
+                // Reject stale or orphaned broadcasts whose scheduled time no longer matches this alarm!
+                if (!isSnooze && !isTestRing &&
+                    !app.mindstop.core.MorningAlarmPlanner.matchesScheduledTrigger(alarm, scheduledWall, now)
+                ) {
+                    repo.logIgnoredStaleAlarm(alarm.id, scheduledWall, alarm.hour, alarm.minute, now)
+                    MindstopAlarmScheduler.schedule(appCtx, alarm, now)
+                    return@launch
+                }
+                if (!isSnooze && !isTestRing && alarm.repeatDaysMask != MorningAlarm.ONCE_MASK) {
                     MindstopAlarmScheduler.schedule(appCtx, alarm, now)
                 }
-                val started = repo.startRinging(alarm, scheduledWall, now, isSnooze)
+                val effectiveScheduled = if (scheduledWall > 0L) scheduledWall else now
+                val started = repo.startRinging(alarm, effectiveScheduled, now, isSnooze, isTestRing)
                 if (started == null) {
                     repo.logSkippedAlarm(alarm.id, now)
                     postSkippedNotification(appCtx, alarm)
@@ -119,7 +130,7 @@ class MindstopAlarmReceiver : BroadcastReceiver() {
                 }
                 if (!started.changed) {
                     if (started.session.status.isStage1 &&
-                        (started.session.alarmId != alarmId || started.session.scheduledWall != scheduledWall)
+                        (started.session.alarmId != alarmId || started.session.scheduledWall != effectiveScheduled)
                     ) launchAlarmService(appCtx, started.session.alarmId, started.session.id)
                     return@launch
                 }

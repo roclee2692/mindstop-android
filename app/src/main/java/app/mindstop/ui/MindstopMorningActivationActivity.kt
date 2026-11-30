@@ -462,7 +462,8 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
                 } else {
                     getString(R.string.mindstop_morning_wakecheck_wait_desc)
                 }
-                binding.activationWakecheckConfirmBtn.visibility = View.VISIBLE
+                // Strictly hide manual confirmation button until the 5m silent wake check window opens!
+                binding.activationWakecheckConfirmBtn.visibility = View.GONE
             }
         }
     }
@@ -654,6 +655,12 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
                 } else {
                     getString(R.string.mindstop_morning_s2_countdown, formatMmSs(leftMs))
                 }
+                if (meta.wakeCheckState == WakeCheckSubState.WAITING &&
+                    meta.wakeCheckPromptWall > 0L &&
+                    now >= meta.wakeCheckPromptWall
+                ) {
+                    openDueWakeCheckIfReady(s.id, meta.wakeCheckToken, now)
+                }
                 renderWakeCheckCard()
 
                 val minPrepLeft = MorningActivationEngine.stage2MinPrepRemainingMs(s, meta, settings, now)
@@ -751,6 +758,19 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
             }
             busy = false
             render()
+        }
+    }
+
+    private var openingWakeCheckToken = -1L
+
+    private fun openDueWakeCheckIfReady(sid: Long, checkToken: Long, nowWall: Long) {
+        if (busy || checkToken <= 0L || openingWakeCheckToken == checkToken) return
+        openingWakeCheckToken = checkToken
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                repo.triggerSilentWakeCheckPrompt(sid, checkToken, nowWall)
+            }
+            refreshSessionSilently()
         }
     }
 

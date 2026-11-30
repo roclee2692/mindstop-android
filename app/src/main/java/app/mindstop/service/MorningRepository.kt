@@ -221,6 +221,28 @@ class MorningRepository(private val context: Context) {
         db.eventDao().insert(EventEntity(wall = nowWall, type = "alarm_skipped_already_awake", detail = "alarm=$alarmId"))
     }
 
+    suspend fun logIgnoredStaleAlarm(
+        alarmId: Long,
+        scheduledWall: Long,
+        expectedHour: Int,
+        expectedMinute: Int,
+        nowWall: Long
+    ) {
+        db.eventDao().insert(
+            EventEntity(
+                wall = nowWall,
+                type = "alarm_ignored_stale_schedule",
+                detail = "alarm=$alarmId sched=$scheduledWall expected=%02d:%02d".format(expectedHour, expectedMinute)
+            )
+        )
+    }
+
+    suspend fun latestCompletedToday(nowWall: Long): Long? = db.withTransaction {
+        val completed = db.morningSessionDao().latestCompletedForDay(DayKeys.dayKey(nowWall)) ?: return@withTransaction null
+        if (loadRuntimeMeta(completed.id).isTestSession) return@withTransaction null
+        completed.completedWall
+    }
+
     /**
      * Used by [MindstopEngine]: returns true while Stage 1 or Stage 2 is active so high-distraction
      * entertainment apps (short video, feeds) remain gently redirected back to Morning Activation
@@ -236,17 +258,24 @@ class MorningRepository(private val context: Context) {
      * Starts Stage 1 immediately when the alarm fires (ringStartedWall = stage1StartWall),
      * ensuring the 5m unlock gate & 15m planned wake window run from alarm trigger time.
      */
-    suspend fun startRinging(alarm: MorningAlarm, scheduledWall: Long, nowWall: Long, isSnooze: Boolean): SessionSnapshot? =
+    suspend fun startRinging(
+        alarm: MorningAlarm,
+        scheduledWall: Long,
+        nowWall: Long,
+        isSnooze: Boolean,
+        isTestRing: Boolean = false
+    ): SessionSnapshot? =
         db.withTransaction {
-            if (!isSnooze && alarm.repeatDaysMask == MorningAlarm.ONCE_MASK) {
+            if (!isSnooze && !isTestRing && alarm.repeatDaysMask == MorningAlarm.ONCE_MASK) {
                 val stored = db.morningAlarmDao().byId(alarm.id) ?: return@withTransaction null
                 if (!stored.enabled) return@withTransaction null
                 db.morningAlarmDao().upsert(stored.copy(enabled = false, updatedWall = nowWall))
             }
             val active = activeSessionLocked(nowWall)
-            if (!isSnooze) {
+            if (!isSnooze && !isTestRing) {
                 val completed = db.morningSessionDao().latestCompletedForDay(DayKeys.dayKey(nowWall))
-                if (MorningActivationEngine.shouldSkipSubsequentAlarm(completed?.completedWall, active?.status, nowWall)) {
+                val completedWall = completed?.takeUnless { loadRuntimeMeta(it.id).isTestSession }?.completedWall
+                if (MorningActivationEngine.shouldSkipSubsequentAlarm(completedWall, active?.status, nowWall)) {
                     return@withTransaction null
                 }
             }
@@ -257,10 +286,14 @@ class MorningRepository(private val context: Context) {
             val session = MorningActivationEngine.onRingStarted(alarm, scheduledWall, nowWall)
             val id = db.morningSessionDao().upsert(session.toEntity())
             val saved = session.copy(id = id)
-            val meta = MorningActivationEngine.initialMetaForRing(alarm, nowWall)
+            val meta = MorningActivationEngine.initialMetaForRing(alarm, nowWall).copy(isTestSession = isTestRing)
             saveRuntimeMeta(id, meta)
             db.eventDao().insert(
-                EventEntity(wall = nowWall, type = "alarm_ringing", detail = "alarm=${alarm.id} session=$id token=${meta.stageToken}")
+                EventEntity(
+                    wall = nowWall,
+                    type = if (isTestRing) "alarm_test_ringing" else "alarm_ringing",
+                    detail = "alarm=${alarm.id} session=$id token=${meta.stageToken}"
+                )
             )
             MindstopAlarmScheduler.scheduleSessionTimers(context, saved, meta, loadSettings(), nowWall)
             SessionSnapshot(saved, meta, changed = true)
@@ -273,21 +306,23 @@ class MorningRepository(private val context: Context) {
     suspend fun acknowledgeAlarm(sessionId: Long, nowWall: Long): SessionSnapshot? = db.withTransaction {
         val current = db.morningSessionDao().latestById(sessionId)?.toDomain() ?: return@withTransaction null
         if (!current.status.isStage1 && current.status != MorningState.RINGING && current.status != MorningState.ACKNOWLEDGED) return@withTransaction null
-        val pendingRewardId = if (current.rewardId != null) {
-            current.rewardId
-        } else {
-            val bedtime = stage5.loadBedtime()
-            val eval = BedtimeEngine.evaluateAtWall(bedtime, nowWall)
-            rewards.issueMorningPendingReward(
-                dayKey = current.dayKey,
-                sessionId = current.id,
-                plannedSleepOpportunityMinutes = eval.plannedSleepOpportunityMinutes,
-                nowWall = nowWall
-            )?.id
+        val existingMeta = loadRuntimeMeta(sessionId)
+        val pendingRewardId = when {
+            existingMeta.isTestSession -> null
+            current.rewardId != null -> current.rewardId
+            else -> {
+                val bedtime = stage5.loadBedtime()
+                val eval = BedtimeEngine.evaluateAtWall(bedtime, nowWall)
+                rewards.issueMorningPendingReward(
+                    dayKey = current.dayKey,
+                    sessionId = current.id,
+                    plannedSleepOpportunityMinutes = eval.plannedSleepOpportunityMinutes,
+                    nowWall = nowWall
+                )?.id
+            }
         }
         val updated = MorningActivationEngine.onAlarmAcknowledged(current, nowWall, rewardId = pendingRewardId)
         db.morningSessionDao().upsert(updated.toEntity())
-        val existingMeta = loadRuntimeMeta(sessionId)
         val normalizedMeta = if (existingMeta.stage1StartWall <= 0L) {
             existingMeta.copy(
                 stage1StartWall = updated.ringStartedWall,
@@ -456,7 +491,9 @@ class MorningRepository(private val context: Context) {
                 return@withTransaction SessionSnapshot(current, meta, changed = false)
             }
             val nowWall = System.currentTimeMillis()
-            val result = MorningActivationEngine.confirmSilentWakeCheck(current, meta, expectedCheckToken, nowWall)
+            val result = MorningActivationEngine.confirmSilentWakeCheck(
+                current, meta, expectedCheckToken, nowWall, allowDuringWaiting = true
+            )
             if (!result.changed) return@withTransaction SessionSnapshot(current, meta, changed = false)
             db.morningSessionDao().upsert(result.session.toEntity())
             saveRuntimeMeta(sessionId, result.meta)
@@ -762,8 +799,47 @@ class MorningRepository(private val context: Context) {
             add(Calendar.DAY_OF_MONTH, -(daysWindow - 1).coerceAtLeast(0))
         }
         val cutoffDayKey = DayKeys.dayKey(cal.timeInMillis)
-        val records = loadStatRecordsLocked()
-        MorningStatsAggregator.summarize(records, daysWindow, cutoffDayKey)
+        val storedBySession = loadStatRecordsLocked().associateBy { it.sessionId }
+        val recentSessions = db.morningSessionDao().allRecent(90).map { it.toDomain() }
+        val merged = ArrayList<MorningStatRecord>()
+        val seenIds = HashSet<Long>()
+        for (s in recentSessions) {
+            if (!s.status.isTerminal || s.dayKey < cutoffDayKey) continue
+            val m = loadRuntimeMeta(s.id)
+            if (m.isTestSession) continue
+            seenIds.add(s.id)
+            val existing = storedBySession[s.id]
+            if (existing != null) {
+                merged.add(existing)
+            } else {
+                // Backfill legacy V1 sessions so trend totals & completion rate match the list below.
+                val wakeSec = if (s.completedWall != null && s.completedWall > s.ringStartedWall) {
+                    ((s.completedWall - s.ringStartedWall) / 1_000L).toInt().coerceAtMost(3600)
+                } else {
+                    s.responseDelaySec.coerceAtLeast(0)
+                }
+                merged.add(
+                    MorningStatRecord(
+                        dayKey = s.dayKey,
+                        sessionId = s.id,
+                        firstRingToWakeSec = wakeSec,
+                        extendedSleepCount = m.extendedSleepCount,
+                        extendedSleepMinutes = m.extendedSleepTotalMin,
+                        wakeCheckTimeouts = m.wakeCheckTimeouts,
+                        completed = s.status == MorningState.COMPLETED,
+                        prepDurationMin = -1,
+                        postWakeDistractionMin = 0,
+                        wakefulnessRating = m.wakefulnessRating
+                    )
+                )
+            }
+        }
+        for ((sid, rec) in storedBySession) {
+            if (sid !in seenIds && rec.dayKey >= cutoffDayKey && !loadRuntimeMeta(sid).isTestSession) {
+                merged.add(rec)
+            }
+        }
+        MorningStatsAggregator.summarize(merged, daysWindow, cutoffDayKey)
     }
 
     private suspend fun recordMorningStatLocked(
@@ -772,13 +848,14 @@ class MorningRepository(private val context: Context) {
         completed: Boolean,
         nowWall: Long
     ) {
+        if (meta.isTestSession) return
         val wakeConfirmWall = meta.stage2StartWall.takeIf { it > 0L } ?: session.acknowledgedWall ?: nowWall
         val firstRingToWakeSec = ((wakeConfirmWall - session.ringStartedWall).coerceAtLeast(0L) / 1_000L).toInt()
         val prepEndWall = meta.stage3StartWall.takeIf { it > 0L } ?: session.completedWall ?: nowWall
-        val prepMin = if (meta.stage2StartWall > 0L && prepEndWall > meta.stage2StartWall) {
-            ((prepEndWall - meta.stage2StartWall) / 60_000L).toInt().coerceIn(0, 180)
+        val prepMin = if (meta.stage2StartWall > 0L && prepEndWall >= meta.stage2StartWall) {
+            ((prepEndWall - meta.stage2StartWall + 30_000L) / 60_000L).toInt().coerceIn(0, 180)
         } else {
-            0
+            -1
         }
         val supervisedPkgs = RuleEngine.supervisedPackages(quotaRepo.loadRules(), quotaRepo.loadExempt()).toList()
         val postWakeDistractMin = if (supervisedPkgs.isEmpty()) {
@@ -819,8 +896,11 @@ class MorningRepository(private val context: Context) {
 
     /** Observational Bedtime <-> Morning paired timeline (v0.3 §14, no causal claims). */
     suspend fun loadRecentLinks(limit: Int = 7): List<NightMorningLink> {
-        val sessions = db.morningSessionDao().allRecent(limit).map { it.toDomain() }
-        val nights = db.bedtimeLogDao().allRecent(limit + 3).associateBy { it.nightKey }
+        val sessions = db.morningSessionDao().allRecent(limit + 12)
+            .map { it.toDomain() }
+            .filter { !loadRuntimeMeta(it.id).isTestSession }
+            .take(limit)
+        val nights = db.bedtimeLogDao().allRecent(limit + 6).associateBy { it.nightKey }
         return sessions.map { s ->
             val nightKey = BedtimeEngine.nightKeyFor(s.ringStartedWall)
             NightMorningLink(s, nights[nightKey])

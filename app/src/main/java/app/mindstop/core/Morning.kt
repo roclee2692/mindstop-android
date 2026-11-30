@@ -238,7 +238,9 @@ data class MorningRuntimeMeta(
     val bonusAfterNoon: Boolean = true,
     /** Optional self-rated wakefulness 0 (unset) or 1..5. */
     val wakefulnessRating: Int = 0,
-    val stage1ReminderDelivered: Boolean = ringCount >= 2
+    val stage1ReminderDelivered: Boolean = ringCount >= 2,
+    /** True when triggered by the 10-second test ring button; excluded from formal stats & rewards. */
+    val isTestSession: Boolean = false
 ) {
     val canOfferExtendedSleep: Boolean
         get() = ringCount >= 2
@@ -264,7 +266,8 @@ data class MorningRuntimeMeta(
         if (bonusClaimed) 1 else 0,
         if (bonusAfterNoon) 1 else 0,
         wakefulnessRating,
-        if (stage1ReminderDelivered) 1 else 0
+        if (stage1ReminderDelivered) 1 else 0,
+        if (isTestSession) 1 else 0
     ).joinToString("|")
 
     companion object {
@@ -304,7 +307,8 @@ data class MorningRuntimeMeta(
                 bonusAfterNoon = p.getOrNull(18)?.let { it == "1" } ?: true,
                 wakefulnessRating = p.getOrNull(19)?.toIntOrNull()?.coerceIn(0, 5) ?: 0,
                 stage1ReminderDelivered = p.getOrNull(20)?.let { it == "1" }
-                    ?: ((p.getOrNull(5)?.toIntOrNull() ?: 1) >= 2)
+                    ?: ((p.getOrNull(5)?.toIntOrNull() ?: 1) >= 2),
+                isTestSession = p.getOrNull(21) == "1"
             )
         }
     }
@@ -391,7 +395,7 @@ object MorningStatsAggregator {
         val completedCount = inWindow.count { it.completed }
         val completionPct = (completedCount * 100) / inWindow.size
         val avgWakeMin = ((inWindow.map { it.firstRingToWakeSec }.average()) / 60.0).toInt()
-        val prepSamples = inWindow.filter { it.prepDurationMin > 0 }
+        val prepSamples = inWindow.filter { it.prepDurationMin >= 0 }
         val avgPrep = if (prepSamples.isEmpty()) 0 else prepSamples.map { it.prepDurationMin }.average().toInt()
         val avgDistract = inWindow.map { it.postWakeDistractionMin }.average().toInt()
         val rated = inWindow.filter { it.wakefulnessRating in 1..5 }
@@ -525,6 +529,31 @@ object MorningAlarmPlanner {
         set(Calendar.SECOND, 0)
         set(Calendar.MILLISECOND, 0)
     }.timeInMillis
+
+    /**
+     * Validates that a non-snooze [ACTION_FIRE_ALARM] broadcast's [scheduledWall] still matches
+     * [alarm]'s current configured hour, minute, and repeat weekday, and is not stale.
+     * Prevents orphaned / legacy PendingIntents from ringing after the user edits an alarm's time.
+     */
+    fun matchesScheduledTrigger(
+        alarm: MorningAlarm,
+        scheduledWall: Long,
+        nowWall: Long,
+        maxLateMs: Long = 2 * 60 * 60_000L,
+        maxEarlyMs: Long = 5 * 60_000L
+    ): Boolean {
+        if (scheduledWall <= 0L) return false
+        if (nowWall - scheduledWall > maxLateMs) return false
+        if (scheduledWall - nowWall > maxEarlyMs) return false
+        val cal = Calendar.getInstance().apply { timeInMillis = scheduledWall }
+        if (cal.get(Calendar.HOUR_OF_DAY) != alarm.hour.coerceIn(0, 23)) return false
+        if (cal.get(Calendar.MINUTE) != alarm.minute.coerceIn(0, 59)) return false
+        if (alarm.repeatDaysMask != MorningAlarm.ONCE_MASK) {
+            val bit = calendarDayToBit(cal.get(Calendar.DAY_OF_WEEK))
+            if ((alarm.repeatDaysMask and bit) == 0) return false
+        }
+        return true
+    }
 }
 
 /**
@@ -879,12 +908,17 @@ object MorningActivationEngine {
         )
     }
 
-    /** User manually confirms awake (or step counter reaches threshold) during Stage 2. */
+    /**
+     * Confirms awake during Stage 2. Manual confirmation strictly requires the silent wake-check
+     * window to be open ([WakeCheckSubState.PROMPTED] and before deadline) so Stage 2 cannot be
+     * bypassed in seconds; optional hardware step-counter auto-proof may set [allowDuringWaiting] = true.
+     */
     fun confirmSilentWakeCheck(
         session: MorningSessionRecord,
         meta: MorningRuntimeMeta,
         expectedCheckToken: Long?,
-        nowWall: Long
+        nowWall: Long,
+        allowDuringWaiting: Boolean = false
     ): StageTransition {
         if (session.status != MorningState.STAGE2_PREP) {
             return StageTransition(session, meta, changed = false)
@@ -892,9 +926,12 @@ object MorningActivationEngine {
         if (expectedCheckToken != null && (expectedCheckToken != meta.wakeCheckToken || expectedCheckToken < 0L)) {
             return StageTransition(session, meta, changed = false)
         }
-        if (meta.wakeCheckState == WakeCheckSubState.CONFIRMED ||
-            (meta.wakeCheckState == WakeCheckSubState.PROMPTED && nowWall >= meta.wakeCheckDeadlineWall)
-        ) {
+        val stateAllowed = when (meta.wakeCheckState) {
+            WakeCheckSubState.PROMPTED -> nowWall < meta.wakeCheckDeadlineWall
+            WakeCheckSubState.WAITING -> allowDuringWaiting
+            else -> false
+        }
+        if (!stateAllowed) {
             return StageTransition(session, meta, changed = false)
         }
         return StageTransition(

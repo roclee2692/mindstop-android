@@ -3,6 +3,9 @@ package app.mindstop.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -58,6 +61,8 @@ class MindstopMorningActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMindstopMorningBinding
     private lateinit var repo: MorningRepository
     private var activeSessionId: Long? = null
+    private var activeSessionState: MorningState? = null
+    private var todayCompletedWall: Long? = null
     private var statsDaysWindow = 7
     private var currentV2Settings: MorningV2Settings = MorningV2Settings()
     private var lastAlarms: List<MorningAlarm> = emptyList()
@@ -168,10 +173,35 @@ class MindstopMorningActivity : AppCompatActivity() {
         refreshStatsOnly()
     }
 
+    private fun styleStatsWindowTabs() {
+        val primary = MaterialColors.getColor(binding.morningStats7d, com.google.android.material.R.attr.colorPrimary)
+        val onPrimary = MaterialColors.getColor(binding.morningStats7d, com.google.android.material.R.attr.colorOnPrimary)
+        val onSurface = MaterialColors.getColor(binding.morningStats7d, com.google.android.material.R.attr.colorOnSurface)
+        val outline = MaterialColors.getColor(binding.morningStats7d, com.google.android.material.R.attr.colorOutline)
+        val dp1 = dp(1).coerceAtLeast(1)
+
+        fun applyTab(btn: MaterialButton, selected: Boolean) {
+            btn.alpha = 1f
+            if (selected) {
+                btn.backgroundTintList = ColorStateList.valueOf(primary)
+                btn.setTextColor(onPrimary)
+                btn.strokeWidth = 0
+                btn.setTypeface(null, Typeface.BOLD)
+            } else {
+                btn.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                btn.setTextColor(onSurface)
+                btn.strokeColor = ColorStateList.valueOf(outline)
+                btn.strokeWidth = dp1
+                btn.setTypeface(null, Typeface.NORMAL)
+            }
+        }
+        applyTab(binding.morningStats7d, statsDaysWindow == 7)
+        applyTab(binding.morningStats14d, statsDaysWindow == 14)
+        applyTab(binding.morningStats30d, statsDaysWindow == 30)
+    }
+
     private fun refreshStatsOnly() {
-        binding.morningStats7d.alpha = if (statsDaysWindow == 7) 1f else 0.65f
-        binding.morningStats14d.alpha = if (statsDaysWindow == 14) 1f else 0.65f
-        binding.morningStats30d.alpha = if (statsDaysWindow == 30) 1f else 0.65f
+        styleStatsWindowTabs()
         lifecycleScope.launch {
             val summary = withContext(Dispatchers.IO) {
                 repo.loadStatsSummary(statsDaysWindow, System.currentTimeMillis())
@@ -181,16 +211,16 @@ class MindstopMorningActivity : AppCompatActivity() {
     }
 
     private fun refreshActiveStatsAndLinks() {
-        binding.morningStats7d.alpha = if (statsDaysWindow == 7) 1f else 0.65f
-        binding.morningStats14d.alpha = if (statsDaysWindow == 14) 1f else 0.65f
-        binding.morningStats30d.alpha = if (statsDaysWindow == 30) 1f else 0.65f
+        styleStatsWindowTabs()
         lifecycleScope.launch {
             val now = System.currentTimeMillis()
             val cfg = withContext(Dispatchers.IO) { repo.loadSettings() }
             currentV2Settings = cfg
-            if (lastAlarms.isNotEmpty()) renderAlarms(lastAlarms)
             val active = withContext(Dispatchers.IO) { repo.activeSession(now) }
             activeSessionId = active?.id
+            activeSessionState = active?.status
+            todayCompletedWall = withContext(Dispatchers.IO) { repo.latestCompletedToday(now) }
+            if (lastAlarms.isNotEmpty()) renderAlarms(lastAlarms)
             val showResume = active != null && active.status.isInActivation
             binding.morningActiveCard.visibility = if (showResume) View.VISIBLE else View.GONE
             if (showResume && active != null) {
@@ -423,6 +453,17 @@ class MindstopMorningActivity : AppCompatActivity() {
             }
             col.addView(meta)
 
+            val statusView = TextView(this).apply {
+                text = alarmStatusText(alarm)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(
+                    if (alarm.enabled) MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary)
+                    else onVariant
+                )
+                setPadding(0, 0, 0, dp(8))
+            }
+            col.addView(statusView)
+
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val editBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 setText(R.string.mindstop_morning_edit_btn)
@@ -606,6 +647,25 @@ class MindstopMorningActivity : AppCompatActivity() {
         strokeWidth = dp(1)
         strokeColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant)
         setCardBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerLow))
+    }
+
+    private fun alarmStatusText(alarm: MorningAlarm): String {
+        if (!alarm.enabled) return getString(R.string.mindstop_morning_alarm_status_off)
+        val now = System.currentTimeMillis()
+        val nextWall = app.mindstop.core.MorningAlarmPlanner.nextTriggerWall(alarm, now)
+        if (app.mindstop.core.MorningActivationEngine.shouldSkipSubsequentAlarm(todayCompletedWall, activeSessionState, nextWall)) {
+            return getString(R.string.mindstop_morning_alarm_status_skipped_today)
+        }
+        val diffMin = ((nextWall - now).coerceAtLeast(0L) + 59_999L) / 60_000L
+        val days = diffMin / (24 * 60)
+        val hours = (diffMin % (24 * 60)) / 60
+        val mins = diffMin % 60
+        return when {
+            diffMin <= 1L -> getString(R.string.mindstop_morning_alarm_next_soon)
+            days > 0L -> getString(R.string.mindstop_morning_alarm_next_days, days.toInt(), hours.toInt())
+            hours > 0L -> getString(R.string.mindstop_morning_alarm_next_hours, hours.toInt(), mins.toInt())
+            else -> getString(R.string.mindstop_morning_alarm_next_mins, mins.toInt())
+        }
     }
 
     private fun repeatLabel(mask: Int): String = when (mask) {
