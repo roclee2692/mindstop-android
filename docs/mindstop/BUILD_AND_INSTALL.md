@@ -1,9 +1,11 @@
-# 知止 Mindstop 构建与安装说明（MVP 0.2）
+# 知止 MindStop 构建与安装说明
+
+本页描述从源码构建调试包。只想安装时，请到 [GitHub Releases](https://github.com/roclee2692/mindstop-android/releases/latest) 获取公开 APK。
 
 ## 1. 环境要求
 
 - **JDK**：OpenJDK 17（macOS Homebrew 示例：`/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home`）
-- **Android SDK**：`compileSdk 36` / `targetSdk 36` / `minSdk 26`（Android 8.0+）
+- **Android SDK**：`compileSdk 35` / `targetSdk 36` / `minSdk 26`（以 [app/build.gradle.kts](../../app/build.gradle.kts) 为准）（Android 8.0+）
 - **构建镜像**：仓库根目录 `settings.gradle.kts` 已内置腾讯 Maven 镜像，无需改动系统全局 Gradle 配置。
 
 ## 2. 编译三风味 Debug APK 与运行单元测试
@@ -15,7 +17,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 # 构建 fdroid / full / playstore 三种 Debug 包
 ./gradlew --no-configuration-cache assembleFdroidDebug assembleFullDebug assemblePlaystoreDebug
 
-# 运行知止全部 JVM 单元测试（共 108 项）
+# 运行 app.mindstop 命名空间的 JVM 单元测试
 ./gradlew --no-configuration-cache testFullDebugUnitTest --tests 'app.mindstop.*'
 
 # 运行 Lint 静态检查
@@ -25,7 +27,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 产物位置：
 - `app/build/outputs/apk/full/debug/app-full-debug.apk`（推荐日常与真机安装）
 - `app/build/outputs/apk/playstore/debug/app-playstore-debug.apk`
-- `app/build/outputs/apk/fdroid/debug/app-fdroid-universal-release-unsigned.apk`
+- `app/build/outputs/apk/fdroid/debug/` 下的 Debug APK
 
 ## 3. 真机安装与必要权限配置
 

@@ -4,7 +4,7 @@
   <p><strong>享受科技，掌控时间，回归生活。</strong><br/><em>Enjoy technology. Own your time. Live your life.</em></p>
 
   <p>
-    <a href="README_EN.md">English README</a> ·
+    简体中文 · <a href="README_EN.md">English</a> · <a href="README_DE.md">Deutsch</a> ·
     <a href="https://github.com/roclee2692/mindstop-android/releases/latest">下载最新安装包 (Releases)</a> ·
     <a href="docs/mindstop/BUILD_AND_INSTALL.md">编译与安装指南</a> ·
     <a href="THIRD_PARTY_NOTICES.md">开源致谢与许可</a>
@@ -12,7 +12,7 @@
 
   <p>
     <img src="https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
-    <img src="https://img.shields.io/badge/Privacy-100%25%20Offline%20%7C%20Zero%20Internet-2E7D32?style=flat-square" alt="100% Offline" />
+    <img src="https://img.shields.io/badge/Privacy-Local%20first-2E7D32?style=flat-square" alt="Local first" />
     <img src="https://img.shields.io/badge/License-GNU%20GPL%20v3.0-blue?style=flat-square" alt="GPL-3.0" />
     <img src="https://img.shields.io/badge/Version-v0.3.0-orange?style=flat-square" alt="v0.3.0" />
   </p>
@@ -22,12 +22,12 @@
 
 ## 简介
 
-**知止 MindStop** 是一款**本地优先、零联网权限、永久开源免费无广告**的 Android 自控训练与数字健康应用。
+**知止 MindStop** 是一款**本地优先、离线可用、免费开源且无广告**的 Android 自控训练与数字健康应用。
 
 与单纯“强硬锁机”的戒手机软件不同，知止的设计理念是**帮助你学会管理自己，而不是替你决定如何生活**：
 - 不把休息和娱乐当成错误，而是通过**启动前意图确认、共享时间额度、渐进提醒、温和正向激励**让你带着目的打开、带着满足离开；
 - 贯通一天中四个最容易失控的场景：**日间防刷屏与专注、夜间渐进收尾、晨间醒后 15 分钟防回床启动、以及理性购物比价与冷静清单**；
-- **不申请 `INTERNET` 网络权限**，所有规则、学习目标、题库、作息、购物记录与行为数据 100% 保留在本机。
+- 规则和活动记录在本地保存，核心功能无需联网。Android 系统备份及主动导出另见下文。
 
 ---
 
@@ -44,7 +44,7 @@
 
 ### 2. 夜间收尾（Bedtime Wind-down）
 - 统一管理**工作日与休息日**睡眠作息计划，清晰区分“计划睡眠机会时长”与实际生理睡眠。
-- 6 阶段渐进式夜间收尾提醒（自由休息 → 准备收尾 → 剩余倒计时 → 睡前缓冲 → 睡眠保护），支持独立夜间限制/放行应用清单。
+- 渐进式夜间收尾提醒（自由休息 → 准备收尾 → 剩余倒计时 → 睡前缓冲 → 睡眠保护），支持独立夜间限制/放行应用清单。
 - 夜间默认关闭高强度数学答题，采用低刺激柔和视觉与静默后台确认的夜间银杏安眠奖励。
 
 ### 3. 晨间启动与闹钟（Morning Activation）
@@ -53,7 +53,7 @@
 
 ### 4. 理性购物决策（Intentional Shopping）
 - **购物启动 6 意图分流**：打开淘宝、京东、拼多多、闲鱼等购物应用时区分「计划购买 / 查物流 / 找客服 / 处理售后 / 评价 / 随便逛逛」，事务类免打扰，逛街类明确时限。
-- **系统分享一键导入候选**：在任意电商 App 点击“分享”即可将商品标题、链接、价格与规格直接导入知止候选池。
+- **从系统分享导入商品**：在支持纯文本分享的购物应用中选择知止。知止尝试从文本提取标题及首个 HTTP(S) 链接；价格、规格等由你在对话框填写，再保存到候选池或冷静清单。
 - **同规格单位价格与分位数分析**：采用 `BigDecimal` 精确基准单位换算与同维度比较护栏，计算样本 `P25 / P50 / P75` 与均值，并内置 **3-2-1 停止规则**与基于用户自主假设的**搜索时间成本估算**。
 - **24 小时冷静待买清单 & 实际消费退款记账**：非计划心动商品一键转入 24 小时冷却池，冷静期后再决定；记录 7 类实际消费与退款明细。
 
@@ -61,7 +61,7 @@
 
 ## 下载与安装（推荐分享地址）
 
-- **最新安装包下载（GitHub Releases）**：https://github.com/roclee2692/mindstop-android/releases/latest
+- **公开安装包**：[v0.3.0 APK 与 SHA-256 校验文件](https://github.com/roclee2692/mindstop-android/releases/tag/v0.3.0)（[查看最新版本](https://github.com/roclee2692/mindstop-android/releases/latest)）。
 - **项目源码仓库**：https://github.com/roclee2692/mindstop-android
 
 ### 安装与权限配置说明
@@ -74,6 +74,14 @@
    - 使用晨间闹钟时，按页面提示授予**精确闹钟权限**。
 3. 详细本地构建步骤请参阅 [docs/mindstop/BUILD_AND_INSTALL.md](docs/mindstop/BUILD_AND_INSTALL.md)。
 
+公开 APK 与源码分支是两回事：`main` 含发布后的改动，例如睡前倒计时和试铃统计修正。[CI 记录](https://github.com/roclee2692/mindstop-android/actions/runs/46338090052)显示修订 `5ffb65d` 通过了针对性的 JVM 单测并生成了调试 APK，未验证公开安装包或真机上的行为。
+
+## 本地数据、备份与导出
+
+- 应用的主源码清单没有显式声明 `android.permission.INTERNET`；这是源码层面的说明，并非对已发布 APK 的独立权限审计。
+- 源码允许 Android 系统备份。是否发生以及包含哪些数据取决于设备、系统和备份设置，不能保证数据不会离开设备。
+- 手动 JSON 备份导出可迁移设置，可在首次引导流程恢复，不包含数据库文件或系统授权。行为统计的 CSV 导出是另一项功能。
+
 ---
 
 ## 开源协议、版权与非商用声明
@@ -81,10 +89,10 @@
 - **开发者**：Raelon Veritas Lee ([@roclee2692](https://github.com/roclee2692))
 - **开源协议**：本项目源代码遵循 **GNU General Public License v3.0 (GPL-3.0)** 开源发布，完整条款见 [LICENSE](LICENSE)。任何二次分发 APK 的行为均须同时公开对应完整源代码、保留版权与修改声明。
 - **品牌与非商用声明**：
-  - 知止 MindStop 官方永久**开源免费、无广告、无内购、无隐私上传**。
+  - 知止 MindStop 官方永久**开源免费、无广告、无内购**。
   - **「知止 / MindStop」品牌名称、银杏沙漏徽章图标、水彩海报与原创图文素材禁止任何个人或机构未经授权用于商业打包、付费售卖、换皮倒卖或商业宣传。**
 - **上游与开源致谢**：
-  - 本项目基于 [Curbox Android](https://github.com/curbox-app/curbox-android)（GNU GPL v3.0）二次开发，并参考/复用了 [PriceGrab](https://github.com/mablanco/pricegrab)（MIT）、[Upupup](https://github.com/Purgator/Upupup)、[Fossify Clock](https://github.com/FossifyOrg/Clock)、[NFC Alarm Clock](https://github.com/gabeg805/NFC-Alarm-Clock)、[Loop Habit Tracker](https://github.com/iSoron/uhabits) 等优秀开源项目的设计思路。完整审计与声明见 [NOTICE.md](NOTICE.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+  - 本项目基于 [Curbox Android](https://github.com/curbox-app/curbox-android)（原名 Digipaws，GNU GPL v3.0）二次开发，并参考/复用了 [PriceGrab](https://github.com/mablanco/pricegrab)（MIT）、[Upupup](https://github.com/Purgator/Upupup)、[Fossify Clock](https://github.com/FossifyOrg/Clock)、[NFC Alarm Clock](https://github.com/gabeg805/NFC-Alarm-Clock)、[Loop Habit Tracker](https://github.com/iSoron/uhabits) 等优秀开源项目的设计思路。完整审计与声明见 [NOTICE.md](NOTICE.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
@@ -99,4 +107,4 @@
 
 ## 搜索关键词（Keywords）
 
-知止, MindStop, 安卓防沉迷, 戒手机软件, 屏幕时间管理, 应用时间限制, 专注软件, 番茄钟替代, 睡前防熬夜, 夜间收尾, 起床闹钟, 防回笼觉, 晨间启动, 理性购物, 单位价格比价, 消费记账, 自律训练, 本地优先, 零联网权限, 开源安卓应用, Digital Wellbeing, Screen Time, App Blocker, Mindful Phone Use, Bedtime Wind-down, Morning Alarm, Intentional Shopping, Unit Price Comparison, Offline Android App, Open Source GPLv3
+知止, MindStop, 安卓防沉迷, 戒手机软件, 屏幕时间管理, 应用时间限制, 专注软件, 番茄钟替代, 睡前防熬夜, 夜间收尾, 起床闹钟, 防回笼觉, 晨间启动, 理性购物, 单位价格比价, 消费记账, 自律训练, 本地优先, 离线安卓应用, 开源安卓应用, Digital Wellbeing, Screen Time, App Blocker, Mindful Phone Use, Bedtime Wind-down, Morning Alarm, Intentional Shopping, Unit Price Comparison, Offline Android App, Open Source GPLv3
