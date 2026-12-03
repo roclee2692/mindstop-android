@@ -26,6 +26,7 @@ class MindstopReminderOverlay(private val context: Context) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var view: View? = null
+    private var alarmTakeoverView: View? = null
     private var clockTick: Runnable? = null
 
     private val dismisser = Runnable { hide() }
@@ -239,7 +240,7 @@ class MindstopReminderOverlay(private val context: Context) {
         onDismiss: () -> Unit,
         onOpenFull: () -> Unit
     ) {
-        hide()
+        hideAlarmTakeover()
         val density = context.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
         val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -294,7 +295,7 @@ class MindstopReminderOverlay(private val context: Context) {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             setOnClickListener {
-                hide()
+                hideAlarmTakeover()
                 onDismiss()
             }
         }
@@ -319,7 +320,7 @@ class MindstopReminderOverlay(private val context: Context) {
                 topMargin = dp(14)
             }
             setOnClickListener {
-                hide()
+                hideAlarmTakeover()
                 onOpenFull()
             }
         }
@@ -345,7 +346,7 @@ class MindstopReminderOverlay(private val context: Context) {
 
         val tick = object : Runnable {
             override fun run() {
-                if (view !== root) return
+                if (alarmTakeoverView !== root) return
                 clockView.text = timeFmt.format(Date())
                 handler.postDelayed(this, 1_000L)
             }
@@ -353,23 +354,39 @@ class MindstopReminderOverlay(private val context: Context) {
 
         try {
             windowManager.addView(root, params)
-            view = root
+            alarmTakeoverView = root
             clockTick = tick
             handler.postDelayed(tick, 1_000L)
         } catch (_: Exception) {
         }
     }
 
-    fun hide() {
-        handler.removeCallbacks(dismisser)
+    /** Hides only the full-screen alarm takeover overlay (never touched by normal reminder banners). */
+    fun hideAlarmTakeover() {
         clockTick?.let { handler.removeCallbacks(it) }
         clockTick = null
+        val current = alarmTakeoverView ?: return
+        alarmTakeoverView = null
+        try {
+            windowManager.removeView(current)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Hides normal toast/action banners without ever disturbing an active full-screen alarm takeover. */
+    fun hide() {
+        handler.removeCallbacks(dismisser)
         val current = view ?: return
         view = null
         try {
             windowManager.removeView(current)
         } catch (_: Exception) {
         }
+    }
+
+    fun hideAll() {
+        hide()
+        hideAlarmTakeover()
     }
 
     companion object {

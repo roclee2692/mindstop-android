@@ -1,6 +1,7 @@
 package app.mindstop.service
 
 import android.content.Context
+import androidx.room.withTransaction
 import app.mindstop.core.DayKeys
 import app.mindstop.core.RewardDenyReason
 import app.mindstop.core.RewardEngine
@@ -58,7 +59,7 @@ class RewardRepository(context: Context) {
         trigger: RewardTrigger,
         nowWall: Long,
         hadReminderInSession: Boolean = false
-    ): IssueOutcome {
+    ): IssueOutcome = db.withTransaction {
         settleDueRewards(nowWall)
         val settings = loadSettings()
         val rules = quotaRepo.loadRules()
@@ -80,7 +81,7 @@ class RewardRepository(context: Context) {
             existing = existing,
             settings = settings
         )
-        return when (decision) {
+        when (decision) {
             is RewardGrantDecision.Deny -> IssueOutcome(null, decision.reason, settings)
             is RewardGrantDecision.Grant -> {
                 val id = db.rewardDao().insert(decision.pending.toEntity())
@@ -173,7 +174,7 @@ class RewardRepository(context: Context) {
         nightKey: String,
         onTime: Boolean,
         nowWall: Long
-    ): IssueOutcome {
+    ): IssueOutcome = db.withTransaction {
         settleDueRewards(nowWall)
         val settings = loadSettings()
         val groupKey = "bedtime:$nightKey"
@@ -192,7 +193,7 @@ class RewardRepository(context: Context) {
             existing = existing,
             settings = settings.copy(maxFullPerGroupPerDay = 1)
         )
-        return when (decision) {
+        when (decision) {
             is RewardGrantDecision.Deny -> IssueOutcome(null, decision.reason, settings)
             is RewardGrantDecision.Grant -> {
                 val id = db.rewardDao().insert(decision.pending.toEntity())
@@ -211,12 +212,12 @@ class RewardRepository(context: Context) {
 
     /**
      * Grants a confirmed Growth World reward when the user genuinely completes an Elastic Focus
-     * session (SPEC §15). Guarded by sessionId so a focus session can never be rewarded twice.
+     * session (SPEC §15). Guarded by sessionId inside a Room transaction so a focus session can never be rewarded twice.
      */
-    suspend fun grantFocusCompleteReward(sessionId: Long, nowWall: Long): RewardRecord? {
+    suspend fun grantFocusCompleteReward(sessionId: Long, nowWall: Long): RewardRecord? = db.withTransaction {
         val dayKey = DayKeys.dayKey(nowWall)
         val existing = db.rewardDao().forSessionOrGroupDay(sessionId, dayKey, "focus")
-        if (existing.any { it.sessionId == sessionId }) return null
+        if (existing.any { it.sessionId == sessionId }) return@withTransaction null
         val record = RewardRecord(
             dayKey = dayKey,
             groupKey = "focus",
@@ -238,7 +239,7 @@ class RewardRepository(context: Context) {
                 detail = "focus_complete +${record.energy} id=$id session=$sessionId"
             )
         )
-        return record.copy(id = id)
+        record.copy(id = id)
     }
 
     /**
@@ -251,7 +252,7 @@ class RewardRepository(context: Context) {
         sessionId: Long,
         plannedSleepOpportunityMinutes: Int,
         nowWall: Long
-    ): RewardRecord? {
+    ): RewardRecord? = db.withTransaction {
         if (!app.mindstop.core.MorningActivationEngine.eligibleForMorningReward(plannedSleepOpportunityMinutes)) {
             db.eventDao().insert(
                 EventEntity(
@@ -260,12 +261,12 @@ class RewardRepository(context: Context) {
                     detail = "day=$dayKey opp=${plannedSleepOpportunityMinutes}m"
                 )
             )
-            return null
+            return@withTransaction null
         }
         val groupKey = "morning:$dayKey"
         val existing = db.rewardDao().forSessionOrGroupDay(sessionId, dayKey, groupKey)
         if (existing.any { it.status == RewardStatus.PENDING.code || it.status == RewardStatus.CONFIRMED.code }) {
-            return null
+            return@withTransaction null
         }
         val record = RewardRecord(
             dayKey = dayKey,
@@ -287,7 +288,7 @@ class RewardRepository(context: Context) {
                 detail = "morning_wake +${record.energy} id=$id day=$dayKey"
             )
         )
-        return record.copy(id = id)
+        record.copy(id = id)
     }
 
     suspend fun confirmMorningReward(rewardId: Long?, nowWall: Long): Boolean {
@@ -319,11 +320,11 @@ class RewardRepository(context: Context) {
      * genuinely needed item on plan, ending needless comparison, or finishing staged research).
      * Guarded by `shop_task:$taskId` so one task can never be farmed repeatedly (v0.3 §26).
      */
-    suspend fun grantShoppingTaskReward(taskId: Long, nowWall: Long): RewardRecord? {
+    suspend fun grantShoppingTaskReward(taskId: Long, nowWall: Long): RewardRecord? = db.withTransaction {
         val dayKey = DayKeys.dayKey(nowWall)
         val groupKey = "shop_task:$taskId"
         val existing = db.rewardDao().forSessionOrGroupDay(taskId, dayKey, groupKey)
-        if (existing.any { it.groupKey == groupKey }) return null
+        if (existing.any { it.groupKey == groupKey }) return@withTransaction null
         val record = RewardRecord(
             dayKey = dayKey,
             groupKey = groupKey,
@@ -341,18 +342,18 @@ class RewardRepository(context: Context) {
         db.eventDao().insert(
             EventEntity(wall = nowWall, type = "reward_confirmed", detail = "shopping_intentional +${record.energy} task=$taskId")
         )
-        return record.copy(id = id)
+        record.copy(id = id)
     }
 
     /**
      * Grants a partial Growth World reward when saving a non-urgent discovery to the 24h cooling
      * backlog (v0.3 §26). Capped at 2 per day so spam entries cannot farm energy.
      */
-    suspend fun grantShoppingBacklogReward(backlogId: Long, nowWall: Long): RewardRecord? {
+    suspend fun grantShoppingBacklogReward(backlogId: Long, nowWall: Long): RewardRecord? = db.withTransaction {
         val dayKey = DayKeys.dayKey(nowWall)
         val groupKey = "shop_backlog:$dayKey"
         val existing = db.rewardDao().forSessionOrGroupDay(backlogId, dayKey, groupKey)
-        if (existing.count { it.groupKey == groupKey } >= 2) return null
+        if (existing.count { it.groupKey == groupKey } >= 2) return@withTransaction null
         val record = RewardRecord(
             dayKey = dayKey,
             groupKey = groupKey,
@@ -370,7 +371,7 @@ class RewardRepository(context: Context) {
         db.eventDao().insert(
             EventEntity(wall = nowWall, type = "reward_confirmed", detail = "shopping_backlog +${record.energy} item=$backlogId")
         )
-        return record.copy(id = id)
+        record.copy(id = id)
     }
 
     private fun RewardEntity.toDomain() = RewardRecord(

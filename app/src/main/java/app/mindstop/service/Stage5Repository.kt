@@ -1,6 +1,7 @@
 package app.mindstop.service
 
 import android.content.Context
+import androidx.room.withTransaction
 import app.mindstop.core.ActiveFocusState
 import app.mindstop.core.BedtimeEvaluation
 import app.mindstop.core.BedtimeSettings
@@ -148,7 +149,10 @@ class Stage5Repository(context: Context) {
         db.metaDao().put(MetaEntity(KEY_FOCUS_WHITELIST, packages.sorted().joinToString(",")))
     }
 
-    suspend fun finishFocusSession(state: ActiveFocusState, endedWall: Long): Boolean {
+    suspend fun finishFocusSession(state: ActiveFocusState, endedWall: Long): Boolean = db.withTransaction {
+        // Guard against simultaneous completion by main UI and :app_blocker_service tick.
+        val active = loadActiveFocus()
+        if (active == null || active.sessionId != state.sessionId) return@withTransaction false
         clearActiveFocus()
         val finalStatus = if (state.status == FocusStatus.COMPLETED) FocusStatus.COMPLETED else FocusStatus.ABANDONED
         db.focusSessionDao().insert(
@@ -175,9 +179,9 @@ class Stage5Repository(context: Context) {
         )
         if (finalStatus == FocusStatus.COMPLETED) {
             rewards.grantFocusCompleteReward(state.sessionId, endedWall)
-            return true
+            return@withTransaction true
         }
-        return false
+        false
     }
 
     suspend fun completedFocusTodayMs(dayKey: String): Long =

@@ -68,6 +68,7 @@ class MindstopAlarmRingActivity : AppCompatActivity(), SensorEventListener {
     private var session: MorningSessionRecord? = null
     private var meta: MorningRuntimeMeta = MorningRuntimeMeta()
     private var settings: MorningV2Settings = MorningV2Settings()
+    private var alarmLoaded = false
     private var busy = false
 
     // Challenge state
@@ -117,6 +118,7 @@ class MindstopAlarmRingActivity : AppCompatActivity(), SensorEventListener {
 
         onBackPressedDispatcher.addCallback(this) { /* Keep ring screen focused while ringing */ }
         binding.ringDismissBtn.setOnClickListener {
+            if (!alarmLoaded) return@setOnClickListener
             if (challengePassed || alarm.dismissMethod == WakeupConfirmMethod.MANUAL) {
                 completeMuteToStage1()
             } else {
@@ -134,9 +136,14 @@ class MindstopAlarmRingActivity : AppCompatActivity(), SensorEventListener {
     private suspend fun loadAlarmAndSetup() {
         val requestedAlarm = alarmId
         val requestedSession = sessionId
+        val isStandaloneTest = requestedSession == MindstopAlarmReceiver.STANDALONE_TEST_SESSION_ID
         val loaded = withContext(Dispatchers.IO) {
             val a = if (requestedAlarm > 0L) repo.getAlarm(requestedAlarm) else null
-            val s = if (requestedSession > 0L) repo.getSession(requestedSession) else repo.activeSession(System.currentTimeMillis())
+            val s = when {
+                isStandaloneTest -> null
+                requestedSession > 0L -> repo.getSession(requestedSession)
+                else -> repo.activeSession(System.currentTimeMillis())
+            }
             val m = if (s != null) repo.loadRuntimeMeta(s.id) else MorningRuntimeMeta()
             val cfg = repo.loadSettings()
             Quad(a ?: MorningAlarm(id = alarmId), s, m, cfg)
@@ -148,13 +155,14 @@ class MindstopAlarmRingActivity : AppCompatActivity(), SensorEventListener {
         }
         alarm = loaded.alarm
         session = loaded.session
-        if (loaded.session != null) sessionId = loaded.session.id
+        if (!isStandaloneTest && loaded.session != null) sessionId = loaded.session.id
         meta = loaded.meta
         settings = loaded.settings
+        alarmLoaded = true
 
         binding.ringLabel.text = alarm.label.ifBlank { getString(R.string.mindstop_morning_ring_default_label) }
-        // Only reveal intentional sleep extension starting from the 2nd ring (never on 1st ring!)
-        binding.ringExtendSleepBtn.visibility = if (meta.canOfferExtendedSleep) View.VISIBLE else View.GONE
+        // Only reveal intentional sleep extension starting from the 2nd ring (never on 1st ring or test ring!)
+        binding.ringExtendSleepBtn.visibility = if (!isStandaloneTest && meta.canOfferExtendedSleep) View.VISIBLE else View.GONE
         setupChallenge()
     }
 
@@ -219,6 +227,7 @@ class MindstopAlarmRingActivity : AppCompatActivity(), SensorEventListener {
             disableNfcDispatch()
             alarmId = incomingAlarmId
             sessionId = incomingSessionId
+            alarmLoaded = false
             busy = false
             challengePassed = false
             mathSolved = 0
@@ -394,6 +403,10 @@ class MindstopAlarmRingActivity : AppCompatActivity(), SensorEventListener {
         if (busy) return
         busy = true
         MindstopAlarmService.stop(this, sessionId)
+        if (sessionId == MindstopAlarmReceiver.STANDALONE_TEST_SESSION_ID) {
+            finishAndRemoveTask()
+            return
+        }
         lifecycleScope.launch {
             val sid = withContext(Dispatchers.IO) {
                 val now = System.currentTimeMillis()
@@ -404,13 +417,29 @@ class MindstopAlarmRingActivity : AppCompatActivity(), SensorEventListener {
                 finish()
                 return@launch
             }
-            startActivity(
-                Intent(this@MindstopAlarmRingActivity, MindstopMorningActivationActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, sid)
-                    .putExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, alarm.id)
-            )
-            finishAndRemoveTask()
+            val openStage1 = Intent(this@MindstopAlarmRingActivity, MindstopMorningActivationActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, sid)
+                .putExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, alarm.id)
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && km?.isKeyguardLocked == true) {
+                km.requestDismissKeyguard(this@MindstopAlarmRingActivity, object : android.app.KeyguardManager.KeyguardDismissCallback() {
+                    override fun onDismissSucceeded() {
+                        startActivity(openStage1)
+                        finishAndRemoveTask()
+                    }
+                    override fun onDismissCancelled() {
+                        finishAndRemoveTask()
+                    }
+                    override fun onDismissError() {
+                        startActivity(openStage1)
+                        finishAndRemoveTask()
+                    }
+                })
+            } else {
+                startActivity(openStage1)
+                finishAndRemoveTask()
+            }
         }
     }
 
@@ -458,6 +487,10 @@ class MindstopAlarmRingActivity : AppCompatActivity(), SensorEventListener {
     private fun executeExit(returnedToBed: Boolean) {
         busy = true
         MindstopAlarmService.stop(this, sessionId)
+        if (sessionId == MindstopAlarmReceiver.STANDALONE_TEST_SESSION_ID) {
+            finishAndRemoveTask()
+            return
+        }
         lifecycleScope.launch {
             val sid = sessionId
             if (sid > 0L) {

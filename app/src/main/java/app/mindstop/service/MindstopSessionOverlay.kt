@@ -336,6 +336,7 @@ class MindstopSessionOverlay(private val context: Context, private val actions: 
         if (panel != null) removePanel() else showPanel()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun showPanel() {
         val m = model ?: return
         val box = LinearLayout(context).apply {
@@ -349,7 +350,7 @@ class MindstopSessionOverlay(private val context: Context, private val actions: 
             }
         }
         fillPanel(box, m)
-        val (sw, sh) = screenSize()
+        val (_, sh) = screenSize()
         val lpPill = pillParams
         val pillH = pill?.height?.takeIf { it > 0 } ?: dp(40)
         val panelParams = WindowManager.LayoutParams(

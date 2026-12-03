@@ -300,7 +300,12 @@ object MindstopAlarmScheduler {
     fun scheduleAfternoonBonus(context: Context, unlockWall: Long) {
         val intent = Intent(context, MindstopAlarmReceiver::class.java)
             .setAction(MindstopAlarmReceiver.ACTION_AFTERNOON_BONUS)
-        val pi = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        val pi = PendingIntent.getBroadcast(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         setExactWithFallback(context.getSystemService(AlarmManager::class.java), unlockWall, pi)
     }
 
