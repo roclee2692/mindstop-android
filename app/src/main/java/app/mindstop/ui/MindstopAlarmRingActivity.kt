@@ -1,6 +1,5 @@
 package app.mindstop.ui
 
-import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -169,9 +168,21 @@ class MindstopAlarmRingActivity : AppCompatActivity(), SensorEventListener {
     override fun onResume() {
         super.onResume()
         clockHandler.post(clockTicker)
-        notifyRingUiOpened()
+        if (hasWindowFocus()) {
+            notifyRingUiOpened()
+        }
         if (alarm.dismissMethod == WakeupConfirmMethod.NFC && !challengePassed) {
             enableNfcDispatch()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Only signal UI opened once the window actually receives visible foreground focus (not
+        // when suppressed behind HyperOS lockscreen keyguard), so the accessibility full-screen
+        // alarm takeover fires reliably whenever lockscreen display is restricted.
+        if (hasFocus) {
+            notifyRingUiOpened()
         }
     }
 
@@ -235,19 +246,18 @@ class MindstopAlarmRingActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun enableLockscreenDisplay() {
+        // Show directly OVER lockscreen without forcing keyguard PIN/biometric bouncer on top!
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-            (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.requestDismissKeyguard(this, null)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-            )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON
+        )
     }
 
     private fun setupChallenge() {

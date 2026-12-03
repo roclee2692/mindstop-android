@@ -367,6 +367,7 @@ class MindstopEngine {
     private var lastBlockElapsed = Long.MIN_VALUE / 2
     private var pendingPromptVerify: Runnable? = null
     @Volatile private var promptFallbackShowing = false
+    @Volatile private var ringingSessionId: Long = -1L
     @Volatile private var openedRingSessionId: Long = -1L
     @Volatile private var alarmOverlayShowing = false
 
@@ -1066,6 +1067,7 @@ class MindstopEngine {
                     }
                 }
                 MindstopAlarmService.ACTION_ALARM_STOPPED -> {
+                    ringingSessionId = -1L
                     openedRingSessionId = -1L
                     alarmOverlayShowing = false
                     mainHandler.post { if (!destroyed) reminderOverlay.hide() }
@@ -1074,19 +1076,23 @@ class MindstopEngine {
                     val alarmId = intent.getLongExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, -1L)
                     val sessionId = intent.getLongExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, -1L)
                     if (alarmId <= 0L) return
+                    // Track ringing state inside :app_blocker_service process directly (never read
+                    // MindstopAlarmService's static fields across process boundaries!).
+                    ringingSessionId = sessionId
+                    openedRingSessionId = -1L
                     val ringIntent = Intent(service, app.mindstop.ui.MindstopAlarmRingActivity::class.java).apply {
                         putExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, alarmId)
                         putExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, sessionId)
                     }
                     val reqCode = ((alarmId xor sessionId).toInt() and 0x3FFF) + 65_000
                     mainHandler.postDelayed({
-                        if (destroyed || openedRingSessionId == sessionId || !MindstopAlarmService.isRinging()) return@postDelayed
+                        if (destroyed || ringingSessionId != sessionId || openedRingSessionId == sessionId) return@postDelayed
                         BackgroundActivityLauncher.launch(service, ringIntent, reqCode)
-                        // Bulletproof global full-screen takeover: if HyperOS suppresses the background
-                        // Activity on lockscreen or while unlocked, render a full-screen touchable alarm
-                        // screen directly from AccessibilityService within ~650ms total.
+                        // Bulletproof global full-screen takeover: if HyperOS blocks the background
+                        // Activity or hides it behind keyguard (OP_SHOW_WHEN_LOCKED denied), render a
+                        // full-screen touchable alarm screen directly from AccessibilityService within ~650ms.
                         mainHandler.postDelayed({
-                            if (destroyed || openedRingSessionId == sessionId || !MindstopAlarmService.isRinging()) return@postDelayed
+                            if (destroyed || ringingSessionId != sessionId || openedRingSessionId == sessionId) return@postDelayed
                             alarmOverlayShowing = true
                             reminderOverlay.showFullScreenAlarmTakeover(
                                 label = service.getString(neth.iecal.curbox.R.string.mindstop_morning_overlay_ringing_title),
@@ -1095,6 +1101,18 @@ class MindstopEngine {
                                 openFullText = service.getString(neth.iecal.curbox.R.string.mindstop_morning_ring_open_btn),
                                 onDismiss = {
                                     alarmOverlayShowing = false
+                                    ringingSessionId = -1L
+                                    // Send both broadcast and service intent so cross-process stop is guaranteed
+                                    // even under strict background-service restrictions.
+                                    try {
+                                        val bc = Intent(MindstopAlarmService.ACTION_DISMISS_REQUEST_BROADCAST).apply {
+                                            setPackage(service.packageName)
+                                            putExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, alarmId)
+                                            putExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, sessionId)
+                                        }
+                                        service.sendBroadcast(bc)
+                                    } catch (_: Exception) {
+                                    }
                                     try {
                                         val muteIntent = Intent(service, MindstopAlarmService::class.java).apply {
                                             action = MindstopAlarmService.ACTION_DISMISS_FROM_NOTIFICATION
@@ -1103,7 +1121,6 @@ class MindstopEngine {
                                         }
                                         service.startService(muteIntent)
                                     } catch (_: Exception) {
-                                        MindstopAlarmService.stop(service, sessionId)
                                     }
                                     val actIntent = Intent(service, app.mindstop.ui.MindstopMorningActivationActivity::class.java).apply {
                                         putExtra(MindstopAlarmReceiver.EXTRA_ALARM_ID, alarmId)

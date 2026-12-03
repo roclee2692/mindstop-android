@@ -94,6 +94,9 @@ class MindstopDiagnosticsActivity : AppCompatActivity() {
         binding.diagBgPopupButton.setOnClickListener {
             OemPermissionRouter.openBackgroundPopup(this)
         }
+        binding.diagLockscreenButton.setOnClickListener {
+            OemPermissionRouter.openLockscreenDisplay(this)
+        }
         binding.diagAutostartButton.setOnClickListener {
             OemPermissionRouter.openAutostart(this)
         }
@@ -167,6 +170,17 @@ class MindstopDiagnosticsActivity : AppCompatActivity() {
         if (needsPopup) {
             val allowed = if (family == OemFamily.XIAOMI) MindstopUi.isMiuiBackgroundPopupAllowed(this) else null
             binding.diagBgPopupStatus.text = when (allowed) {
+                true -> getString(R.string.mindstop_diag_ok)
+                false -> getString(R.string.mindstop_diag_missing)
+                null -> getString(R.string.mindstop_diag_check_manually)
+            }
+        }
+
+        val showLockscreenSection = family == OemFamily.XIAOMI
+        binding.diagLockscreenSection.visibility = if (showLockscreenSection) View.VISIBLE else View.GONE
+        if (showLockscreenSection) {
+            val lockAllowed = MindstopUi.isMiuiShowWhenLockedAllowed(this)
+            binding.diagLockscreenStatus.text = when (lockAllowed) {
                 true -> getString(R.string.mindstop_diag_ok)
                 false -> getString(R.string.mindstop_diag_missing)
                 null -> getString(R.string.mindstop_diag_check_manually)

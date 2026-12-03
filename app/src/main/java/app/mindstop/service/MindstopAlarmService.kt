@@ -46,6 +46,7 @@ class MindstopAlarmService : Service() {
         private const val TAG = "MindstopAlarmService"
         const val ACTION_STOP = "app.mindstop.action.ALARM_STOP"
         const val ACTION_DISMISS_FROM_NOTIFICATION = "app.mindstop.action.ALARM_DISMISS_NOTIF"
+        const val ACTION_DISMISS_REQUEST_BROADCAST = "app.mindstop.action.ALARM_DISMISS_REQUEST_BROADCAST"
         const val ACTION_ALARM_RINGING = "app.mindstop.action.ALARM_RINGING_BROADCAST"
         const val ACTION_ALARM_STOPPED = "app.mindstop.action.ALARM_STOPPED_BROADCAST"
         const val ACTION_ALARM_UI_OPENED = "app.mindstop.action.ALARM_UI_OPENED_BROADCAST"
@@ -81,6 +82,57 @@ class MindstopAlarmService : Service() {
     private var screenWakeLock: PowerManager.WakeLock? = null
     private var rampStep = 0
     private var rampTotalSteps = 1
+    private var dismissReceiverRegistered = false
+
+    private val dismissRequestReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_DISMISS_REQUEST_BROADCAST) return
+            val sid = intent.getLongExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, activeSessionId)
+            dismissActiveRing(sid, startId = null)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this,
+                dismissRequestReceiver,
+                android.content.IntentFilter(ACTION_DISMISS_REQUEST_BROADCAST),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            dismissReceiverRegistered = true
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun dismissActiveRing(sid: Long, startId: Int?) {
+        if (activeSessionId > 0L && sid > 0L && sid != activeSessionId) return
+        val targetSid = if (sid > 0L) sid else activeSessionId
+        generation.incrementAndGet()
+        mainHandler.removeCallbacks(safetyTimeout)
+        activeAlarmId = -1L
+        activeSessionId = -1L
+        stopAudio()
+        stopVibration()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        }
+        if (targetSid > 0L) {
+            scope.launch {
+                try {
+                    val morningRepo = MorningRepository(applicationContext)
+                    morningRepo.acknowledgeAlarm(targetSid, System.currentTimeMillis())
+                } catch (_: Exception) {
+                }
+                mainHandler.post {
+                    if (startId != null) stopSelf(startId) else stopSelf()
+                }
+            }
+        } else {
+            if (startId != null) stopSelf(startId) else stopSelf()
+        }
+    }
 
     private val safetyTimeout = Runnable {
         Log.w(TAG, "Alarm reached safety timeout; stopping sound")
@@ -113,28 +165,7 @@ class MindstopAlarmService : Service() {
             }
             ACTION_DISMISS_FROM_NOTIFICATION -> {
                 val sid = intent.getLongExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, -1L)
-                if (activeSessionId > 0L && sid != activeSessionId) return START_NOT_STICKY
-                generation.incrementAndGet()
-                mainHandler.removeCallbacks(safetyTimeout)
-                activeAlarmId = -1L
-                activeSessionId = -1L
-                stopAudio()
-                stopVibration()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                }
-                if (sid > 0L) {
-                    scope.launch {
-                        try {
-                            val morningRepo = MorningRepository(applicationContext)
-                            morningRepo.acknowledgeAlarm(sid, System.currentTimeMillis())
-                        } catch (_: Exception) {
-                        }
-                        mainHandler.post { stopSelf(startId) }
-                    }
-                } else {
-                    stopSelf()
-                }
+                dismissActiveRing(sid, startId)
                 return START_NOT_STICKY
             }
         }
@@ -361,6 +392,13 @@ class MindstopAlarmService : Service() {
         val prevSession = activeSessionId
         activeAlarmId = -1L
         activeSessionId = -1L
+        if (dismissReceiverRegistered) {
+            dismissReceiverRegistered = false
+            try {
+                unregisterReceiver(dismissRequestReceiver)
+            } catch (_: Exception) {
+            }
+        }
         broadcastRingEvent(ACTION_ALARM_STOPPED, prevAlarm, prevSession)
         mainHandler.removeCallbacksAndMessages(null)
         stopAudio()

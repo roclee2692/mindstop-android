@@ -1495,6 +1495,10 @@
     <string name="mindstop_oem_step_fullscreen_short">全屏闹钟权限</string>
     <string name="mindstop_oem_tip_fullscreen">请开启「允许全屏通知」，确保闹钟响起时自动覆盖锁屏与当前界面。</string>
     <string name="mindstop_morning_health_fullscreen">锁屏全屏闹钟权限未开启</string>
+    <string name="mindstop_morning_health_lockscreen">小米锁屏显示权限未开启</string>
+    <string name="mindstop_diag_lockscreen_display">锁屏显示（小米与澎湃系统）</string>
+    <string name="mindstop_oem_step_lockscreen_short">锁屏显示</string>
+    <string name="mindstop_oem_tip_lockscreen_xiaomi">小米 / 澎湃路标：找到「锁屏显示」并设为「始终允许」，确保闹钟直接在锁屏界面全屏弹出。</string>
     <string name="mindstop_morning_cfg_s1_reaction">阶段一解锁后反应窗口（分钟，默认 5，超时再二次响铃）</string>
     <string name="mindstop_morning_s1_unlock_notif_title">第二阶段已解锁，可长按进入</string>
     <string name="mindstop_morning_s1_unlock_notif_body">已预留 %1$d 分钟反应时间，不会立刻二次响铃；长按按钮即可进入洗漱准备。</string>

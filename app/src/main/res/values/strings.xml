@@ -2025,6 +2025,10 @@
     <string name="mindstop_oem_step_fullscreen_short">Full screen alarm</string>
     <string name="mindstop_oem_tip_fullscreen">Allow full screen notifications so morning alarms automatically appear over your lock screen.</string>
     <string name="mindstop_morning_health_fullscreen">Full screen alarm permission is off</string>
+    <string name="mindstop_morning_health_lockscreen">Xiaomi Show on Lock screen permission is off</string>
+    <string name="mindstop_diag_lockscreen_display">Show on Lock screen (Xiaomi and HyperOS)</string>
+    <string name="mindstop_oem_step_lockscreen_short">Show on Lock screen</string>
+    <string name="mindstop_oem_tip_lockscreen_xiaomi">Xiaomi guide: Enable Show on Lock screen so alarms appear automatically when your phone is locked.</string>
     <string name="mindstop_morning_cfg_s1_reaction">Stage 1 reaction window before 2nd ring (min, default 5)</string>
     <string name="mindstop_morning_s1_unlock_notif_title">Stage 2 is now unlocked</string>
     <string name="mindstop_morning_s1_unlock_notif_body">Press and hold to enter Stage 2 within %1$d min; no second ring during this reaction window.</string>
