@@ -622,7 +622,10 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
                 }
                 val unlockLeftMs = MorningActivationEngine.stage1UnlockRemainingMs(s, now, settings.stage1UnlockMs, meta)
                 val startWall = MorningActivationEngine.stage1BaseWall(s, meta)
-                val secondRingAt = startWall + settings.stage1UnlockMs + settings.stage1ReactionMs
+                val secondRingAt = minOf(
+                    startWall + settings.stage1UnlockMs + settings.stage1ReactionMs,
+                    startWall + settings.stage1WindowMs
+                )
                 val reactionLeftMs = (secondRingAt - now).coerceAtLeast(0L)
                 if (unlockLeftMs > 0L) {
                     binding.activationStartStage2Progress.visibility = View.GONE
@@ -704,18 +707,21 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         busy = true
         binding.activationStartStage2Btn.isEnabled = false
         lifecycleScope.launch {
-            val snap = withContext(Dispatchers.IO) { repo.enterStage2(sid, now) }
-            if (snap != null && snap.changed) {
-                session = snap.session
-                meta = snap.meta
-                Toast.makeText(
-                    this@MindstopMorningActivationActivity,
-                    R.string.mindstop_morning_s1_entered_s2_toast,
-                    Toast.LENGTH_SHORT
-                ).show()
+            try {
+                val snap = withContext(Dispatchers.IO) { repo.enterStage2(sid, now) }
+                if (snap != null && snap.changed) {
+                    session = snap.session
+                    meta = snap.meta
+                    Toast.makeText(
+                        this@MindstopMorningActivationActivity,
+                        R.string.mindstop_morning_s1_entered_s2_toast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } finally {
+                busy = false
+                render()
             }
-            busy = false
-            render()
         }
     }
 
@@ -726,21 +732,24 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
             if (busy) return@show
             busy = true
             lifecycleScope.launch {
-                val now = System.currentTimeMillis()
-                val snap = withContext(Dispatchers.IO) { repo.enterExtendedSleep(s.id, minutes, now) }
-                if (snap != null && snap.changed) {
-                    session = snap.session
-                    meta = snap.meta
-                    val timeStr = DateFormat.getTimeFormat(this@MindstopMorningActivationActivity)
-                        .format(Date(snap.meta.extendedSleepResumeWall))
-                    Toast.makeText(
-                        this@MindstopMorningActivationActivity,
-                        getString(R.string.mindstop_morning_extend_confirmed_toast, timeStr),
-                        Toast.LENGTH_LONG
-                    ).show()
+                try {
+                    val now = System.currentTimeMillis()
+                    val snap = withContext(Dispatchers.IO) { repo.enterExtendedSleep(s.id, minutes, now) }
+                    if (snap != null && snap.changed) {
+                        session = snap.session
+                        meta = snap.meta
+                        val timeStr = DateFormat.getTimeFormat(this@MindstopMorningActivationActivity)
+                            .format(Date(snap.meta.extendedSleepResumeWall))
+                        Toast.makeText(
+                            this@MindstopMorningActivationActivity,
+                            getString(R.string.mindstop_morning_extend_confirmed_toast, timeStr),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                } finally {
+                    busy = false
+                    render()
                 }
-                busy = false
-                render()
             }
         }
     }
@@ -750,14 +759,17 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         if (busy) return
         busy = true
         lifecycleScope.launch {
-            val now = System.currentTimeMillis()
-            val snap = withContext(Dispatchers.IO) { repo.resumeFromExtendedSleep(sid, meta.stageToken, now) }
-            if (snap != null && snap.changed) {
-                session = snap.session
-                meta = snap.meta
+            try {
+                val now = System.currentTimeMillis()
+                val snap = withContext(Dispatchers.IO) { repo.resumeFromExtendedSleep(sid, meta.stageToken, now) }
+                if (snap != null && snap.changed) {
+                    session = snap.session
+                    meta = snap.meta
+                }
+            } finally {
+                busy = false
+                render()
             }
-            busy = false
-            render()
         }
     }
 
@@ -767,10 +779,16 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         if (busy || checkToken <= 0L || openingWakeCheckToken == checkToken) return
         openingWakeCheckToken = checkToken
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                repo.triggerSilentWakeCheckPrompt(sid, checkToken, nowWall)
+            try {
+                withContext(Dispatchers.IO) {
+                    repo.triggerSilentWakeCheckPrompt(sid, checkToken, nowWall)
+                }
+                refreshSessionSilently()
+            } finally {
+                if (meta.wakeCheckState == WakeCheckSubState.WAITING) {
+                    openingWakeCheckToken = -1L
+                }
             }
-            refreshSessionSilently()
         }
     }
 
@@ -779,20 +797,23 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         if (busy) return
         busy = true
         lifecycleScope.launch {
-            val snap = withContext(Dispatchers.IO) {
-                repo.confirmSilentWakeCheck(sid, meta.wakeCheckToken, System.currentTimeMillis())
+            try {
+                val snap = withContext(Dispatchers.IO) {
+                    repo.confirmSilentWakeCheck(sid, meta.wakeCheckToken, System.currentTimeMillis())
+                }
+                if (snap != null && snap.changed) {
+                    session = snap.session
+                    meta = snap.meta
+                    Toast.makeText(
+                        this@MindstopMorningActivationActivity,
+                        R.string.mindstop_morning_wakecheck_confirmed_toast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } finally {
+                busy = false
+                render()
             }
-            if (snap != null && snap.changed) {
-                session = snap.session
-                meta = snap.meta
-                Toast.makeText(
-                    this@MindstopMorningActivationActivity,
-                    R.string.mindstop_morning_wakecheck_confirmed_toast,
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-            busy = false
-            render()
         }
     }
 
@@ -802,19 +823,22 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         busy = true
         binding.activationFinishStage2Btn.isEnabled = false
         lifecycleScope.launch {
-            val now = System.currentTimeMillis()
-            val (snap, confirmedReward) = withContext(Dispatchers.IO) { repo.enterStage3(sid, now) }
-            if (snap != null && snap.changed) {
-                session = snap.session
-                meta = snap.meta
-                if (snap.session.status == MorningState.COMPLETED) {
-                    MindstopAlarmScheduler.cancelAllStageTimers(this@MindstopMorningActivationActivity, sid)
-                    showCompletedToastAndFinish(confirmedReward)
-                    return@launch
+            try {
+                val now = System.currentTimeMillis()
+                val (snap, confirmedReward) = withContext(Dispatchers.IO) { repo.enterStage3(sid, now) }
+                if (snap != null && snap.changed) {
+                    session = snap.session
+                    meta = snap.meta
+                    if (snap.session.status == MorningState.COMPLETED) {
+                        MindstopAlarmScheduler.cancelAllStageTimers(this@MindstopMorningActivationActivity, sid)
+                        showCompletedToastAndFinish(confirmedReward)
+                        return@launch
+                    }
                 }
+            } finally {
+                busy = false
+                if (!isFinishing) render()
             }
-            busy = false
-            render()
         }
     }
 
@@ -953,16 +977,19 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
         if (busy) return
         busy = true
         lifecycleScope.launch {
-            val (completed, confirmed) = withContext(Dispatchers.IO) {
-                repo.completeActivation(sid, System.currentTimeMillis())
-            }
-            if (completed == null) {
+            try {
+                val (completed, confirmed) = withContext(Dispatchers.IO) {
+                    repo.completeActivation(sid, System.currentTimeMillis())
+                }
+                if (completed == null) {
+                    refreshSessionSilently()
+                    return@launch
+                }
+                MindstopAlarmScheduler.cancelAllStageTimers(this@MindstopMorningActivationActivity, sid)
+                showCompletedToastAndFinish(confirmed)
+            } finally {
                 busy = false
-                refreshSessionSilently()
-                return@launch
             }
-            MindstopAlarmScheduler.cancelAllStageTimers(this@MindstopMorningActivationActivity, sid)
-            showCompletedToastAndFinish(confirmed)
         }
     }
 
@@ -995,16 +1022,20 @@ class MindstopMorningActivationActivity : AppCompatActivity(), SensorEventListen
     private fun executeExit(sid: Long, returnedToBed: Boolean) {
         busy = true
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                repo.reportExitNotCompleted(sid, returnedToBed = returnedToBed, nowWall = System.currentTimeMillis())
+            try {
+                withContext(Dispatchers.IO) {
+                    repo.reportExitNotCompleted(sid, returnedToBed = returnedToBed, nowWall = System.currentTimeMillis())
+                }
+                MindstopAlarmScheduler.cancelAllStageTimers(this@MindstopMorningActivationActivity, sid)
+                Toast.makeText(
+                    this@MindstopMorningActivationActivity,
+                    if (returnedToBed) R.string.mindstop_morning_act_returned_toast else R.string.mindstop_morning_emergency_exit_toast,
+                    Toast.LENGTH_LONG
+                ).show()
+                finish()
+            } finally {
+                busy = false
             }
-            MindstopAlarmScheduler.cancelAllStageTimers(this@MindstopMorningActivationActivity, sid)
-            Toast.makeText(
-                this@MindstopMorningActivationActivity,
-                if (returnedToBed) R.string.mindstop_morning_act_returned_toast else R.string.mindstop_morning_emergency_exit_toast,
-                Toast.LENGTH_LONG
-            ).show()
-            finish()
         }
     }
 

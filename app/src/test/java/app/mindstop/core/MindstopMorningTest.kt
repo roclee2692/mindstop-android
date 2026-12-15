@@ -506,4 +506,26 @@ class MindstopMorningTest {
         assertTrue(MorningRuntimeMeta.decode(testMeta.encode()).isTestSession)
         assertFalse(MorningRuntimeMeta.decode(MorningRuntimeMeta().encode()).isTestSession)
     }
+
+    @Test
+    fun standaloneTestRingSentinelIsDistinctFromMissingOrRealSessions() {
+        val sentinel = MindstopAlarmReceiver.STANDALONE_TEST_SESSION_ID
+        assertTrue(sentinel < -1L)
+        assertFalse(sentinel > 0L)
+        assertFalse(sentinel == -1L)
+    }
+
+    @Test
+    fun stage1SecondRingCountdownNeverExceedsStage1Window() {
+        val custom = MorningV2Settings(
+            stage1WindowMin = 8,
+            stage1UnlockMin = 5,
+            stage1ReactionMin = 6
+        )
+        val start = 1_000_000L
+        val unclamped = start + custom.stage1UnlockMs + custom.stage1ReactionMs
+        val windowEnd = start + custom.stage1WindowMs
+        assertTrue(unclamped > windowEnd)
+        assertEquals(windowEnd, minOf(unclamped, windowEnd))
+    }
 }

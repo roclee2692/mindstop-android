@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
@@ -46,6 +48,7 @@ class MindstopAlarmService : Service() {
         private const val TAG = "MindstopAlarmService"
         const val ACTION_STOP = "app.mindstop.action.ALARM_STOP"
         const val ACTION_DISMISS_FROM_NOTIFICATION = "app.mindstop.action.ALARM_DISMISS_NOTIF"
+        const val ACTION_DISMISS_REQUEST_BROADCAST = "app.mindstop.action.ALARM_DISMISS_REQUEST_BROADCAST"
         const val ACTION_ALARM_RINGING = "app.mindstop.action.ALARM_RINGING_BROADCAST"
         const val ACTION_ALARM_STOPPED = "app.mindstop.action.ALARM_STOPPED_BROADCAST"
         const val ACTION_ALARM_UI_OPENED = "app.mindstop.action.ALARM_UI_OPENED_BROADCAST"
@@ -61,7 +64,7 @@ class MindstopAlarmService : Service() {
         fun isRinging(): Boolean = activeAlarmId > 0L
 
         fun stop(context: Context, sessionId: Long = activeSessionId) {
-            if (sessionId != activeSessionId) return
+            if (sessionId > 0L && activeSessionId > 0L && sessionId != activeSessionId) return
             activeAlarmId = -1L
             activeSessionId = -1L
             try {
@@ -76,11 +79,63 @@ class MindstopAlarmService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val generation = AtomicInteger(0)
     private var mediaPlayer: MediaPlayer? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var screenWakeLock: PowerManager.WakeLock? = null
     private var rampStep = 0
     private var rampTotalSteps = 1
+    private var dismissReceiverRegistered = false
+
+    private val dismissRequestReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_DISMISS_REQUEST_BROADCAST) return
+            val sid = intent.getLongExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, activeSessionId)
+            dismissActiveRing(sid, startId = null)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this,
+                dismissRequestReceiver,
+                android.content.IntentFilter(ACTION_DISMISS_REQUEST_BROADCAST),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            dismissReceiverRegistered = true
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun dismissActiveRing(sid: Long, startId: Int?) {
+        if (activeSessionId > 0L && sid > 0L && sid != activeSessionId) return
+        val targetSid = if (sid > 0L) sid else activeSessionId
+        generation.incrementAndGet()
+        mainHandler.removeCallbacks(safetyTimeout)
+        activeAlarmId = -1L
+        activeSessionId = -1L
+        stopAudio()
+        stopVibration()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        }
+        if (targetSid > 0L) {
+            scope.launch {
+                try {
+                    val morningRepo = MorningRepository(applicationContext)
+                    morningRepo.acknowledgeAlarm(targetSid, System.currentTimeMillis())
+                } catch (_: Exception) {
+                }
+                mainHandler.post {
+                    if (startId != null) stopSelf(startId) else stopSelf()
+                }
+            }
+        } else {
+            if (startId != null) stopSelf(startId) else stopSelf()
+        }
+    }
 
     private val safetyTimeout = Runnable {
         Log.w(TAG, "Alarm reached safety timeout; stopping sound")
@@ -113,28 +168,7 @@ class MindstopAlarmService : Service() {
             }
             ACTION_DISMISS_FROM_NOTIFICATION -> {
                 val sid = intent.getLongExtra(MindstopAlarmReceiver.EXTRA_SESSION_ID, -1L)
-                if (activeSessionId > 0L && sid != activeSessionId) return START_NOT_STICKY
-                generation.incrementAndGet()
-                mainHandler.removeCallbacks(safetyTimeout)
-                activeAlarmId = -1L
-                activeSessionId = -1L
-                stopAudio()
-                stopVibration()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                }
-                if (sid > 0L) {
-                    scope.launch {
-                        try {
-                            val morningRepo = MorningRepository(applicationContext)
-                            morningRepo.acknowledgeAlarm(sid, System.currentTimeMillis())
-                        } catch (_: Exception) {
-                        }
-                        mainHandler.post { stopSelf(startId) }
-                    }
-                } else {
-                    stopSelf()
-                }
+                dismissActiveRing(sid, startId)
                 return START_NOT_STICKY
             }
         }
@@ -267,35 +301,78 @@ class MindstopAlarmService : Service() {
 
     private fun startAudio(alarm: MorningAlarm) {
         stopAudio()
-        val uri: Uri = alarm.ringtoneUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            ?: return
-        try {
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                setDataSource(this@MindstopAlarmService, uri)
-                isLooping = true
-                prepare()
+        val alarmAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        requestAlarmAudioFocus(alarmAttrs)
+
+        // Multi-tier ringtone fallback chain (AOSP DeskClock / Fossify Clock pattern):
+        // a deleted or inaccessible custom URI must NEVER silence a morning alarm.
+        val candidates = listOfNotNull(
+            alarm.ringtoneUri.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() },
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        ).distinct()
+
+        for (uri in candidates) {
+            val mp = MediaPlayer()
+            try {
+                mp.setAudioAttributes(alarmAttrs)
+                mp.setDataSource(this@MindstopAlarmService, uri)
+                mp.isLooping = true
+                mp.setOnErrorListener { player, what, extra ->
+                    Log.w(TAG, "Alarm MediaPlayer error what=$what extra=$extra; retrying fallback")
+                    try {
+                        player.release()
+                    } catch (_: Exception) {
+                    }
+                    if (mediaPlayer === player) {
+                        mediaPlayer = null
+                        val fallback = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        if (fallback != null && fallback != uri) {
+                            startAudio(alarm.copy(ringtoneUri = ""))
+                        }
+                    }
+                    true
+                }
+                mp.prepare()
                 val rampSec = alarm.gradualVolumeSeconds.coerceIn(0, 120)
                 if (rampSec > 0) {
-                    setVolume(0.15f, 0.15f)
+                    mp.setVolume(0.15f, 0.15f)
                     rampStep = 0
                     rampTotalSteps = rampSec
                     mainHandler.postDelayed(volumeRamper, 1_000L)
                 } else {
-                    setVolume(1.0f, 1.0f)
+                    mp.setVolume(1.0f, 1.0f)
                 }
-                start()
+                mp.start()
+                mediaPlayer = mp
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "Alarm ringtone candidate failed ($uri); trying next fallback", e)
+                try {
+                    mp.release()
+                } catch (_: Exception) {
+                }
             }
-            mediaPlayer = mp
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not start alarm audio", e)
+        }
+        Log.e(TAG, "All alarm ringtone candidates failed")
+    }
+
+    private fun requestAlarmAudioFocus(attrs: AudioAttributes) {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(attrs)
+                    .build()
+                am.requestAudioFocus(req)
+                audioFocusRequest = req
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -307,6 +384,15 @@ class MindstopAlarmService : Service() {
         } catch (_: Exception) {
         }
         mediaPlayer = null
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { req ->
+                    (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.abandonAudioFocusRequest(req)
+                }
+                audioFocusRequest = null
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun startVibration() {
@@ -361,6 +447,13 @@ class MindstopAlarmService : Service() {
         val prevSession = activeSessionId
         activeAlarmId = -1L
         activeSessionId = -1L
+        if (dismissReceiverRegistered) {
+            dismissReceiverRegistered = false
+            try {
+                unregisterReceiver(dismissRequestReceiver)
+            } catch (_: Exception) {
+            }
+        }
         broadcastRingEvent(ACTION_ALARM_STOPPED, prevAlarm, prevSession)
         mainHandler.removeCallbacksAndMessages(null)
         stopAudio()

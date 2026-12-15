@@ -242,4 +242,15 @@ class IntentionGateTest {
         assertEquals(PromptMode.NEW, IntentionGate.promptNeeded(youtubeIntent, 2 * MINUTE, "com.xunmeng.pinduoduo"))
         assertEquals(PromptMode.NEW, IntentionGate.promptNeeded(youtubeIntent, 2 * MINUTE, "tv.danmaku.bili"))
     }
+
+    @Test
+    fun `second study plan in same session keeps full duration when base includes prior study usage`() {
+        // First study plan used 20m (logged as MODE_STUDY). Second 10m study plan starts with
+        // baseUsedMs = 20m (matching allSessionTotals checked in MindstopEngine.afterVerdict).
+        val secondStudy = intent(minutes = 10, base = 20 * MINUTE).copy(packageName = "tv.danmaku.bili")
+        assertEquals(10 * MINUTE, secondStudy.planRemainingMs(20 * MINUTE))
+        assertNull(IntentionGate.promptNeeded(secondStudy, 20 * MINUTE, "tv.danmaku.bili"))
+        assertEquals(4 * MINUTE, secondStudy.planRemainingMs(26 * MINUTE))
+        assertEquals(PromptMode.EXTEND, IntentionGate.promptNeeded(secondStudy, 30 * MINUTE, "tv.danmaku.bili"))
+    }
 }

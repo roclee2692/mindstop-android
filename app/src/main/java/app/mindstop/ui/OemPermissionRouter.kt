@@ -34,6 +34,7 @@ object OemPermissionRouter {
         OVERLAY,
         BATTERY,
         BACKGROUND_POPUP,
+        LOCKSCREEN_DISPLAY,
         NOTIFICATIONS,
         FULL_SCREEN_INTENT,
         EXACT_ALARM,
@@ -117,6 +118,10 @@ object OemPermissionRouter {
             list += PermissionStep.BACKGROUND_POPUP
         }
 
+        if (currentFamily() == OemFamily.XIAOMI && MindstopUi.isMiuiShowWhenLockedAllowed(context) == false) {
+            list += PermissionStep.LOCKSCREEN_DISPLAY
+        }
+
         if (!areNotificationsAllowed(context)) {
             list += PermissionStep.NOTIFICATIONS
         }
@@ -138,6 +143,7 @@ object OemPermissionRouter {
         PermissionStep.OVERLAY -> context.getString(R.string.mindstop_diag_overlay)
         PermissionStep.BATTERY -> context.getString(R.string.mindstop_oem_step_battery_short)
         PermissionStep.BACKGROUND_POPUP -> context.getString(R.string.mindstop_oem_step_bgpopup_short)
+        PermissionStep.LOCKSCREEN_DISPLAY -> context.getString(R.string.mindstop_oem_step_lockscreen_short)
         PermissionStep.NOTIFICATIONS -> context.getString(R.string.mindstop_oem_step_notif_short)
         PermissionStep.FULL_SCREEN_INTENT -> context.getString(R.string.mindstop_oem_step_fullscreen_short)
         PermissionStep.EXACT_ALARM -> context.getString(R.string.mindstop_oem_step_alarm_short)
@@ -149,10 +155,21 @@ object OemPermissionRouter {
             PermissionStep.OVERLAY -> openOverlay(context)
             PermissionStep.BATTERY -> openBatteryOptimization(context)
             PermissionStep.BACKGROUND_POPUP -> openBackgroundPopup(context)
+            PermissionStep.LOCKSCREEN_DISPLAY -> openLockscreenDisplay(context)
             PermissionStep.NOTIFICATIONS -> openNotifications(context)
             PermissionStep.FULL_SCREEN_INTENT -> openFullScreenIntent(context)
             PermissionStep.EXACT_ALARM -> openExactAlarm(context)
         }
+    }
+
+    fun openLockscreenDisplay(context: Context) {
+        showGuideToast(context, context.getString(R.string.mindstop_oem_tip_lockscreen_xiaomi))
+        val candidates = ArrayList<Intent>()
+        if (currentFamily() == OemFamily.XIAOMI) {
+            candidates += MindstopUi.openMiuiPermissionsIntent(context)
+        }
+        candidates += appDetailsIntent(context)
+        launchFirstAvailable(context, candidates)
     }
 
     fun openFullScreenIntent(context: Context) {

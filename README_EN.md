@@ -63,9 +63,14 @@ Rather than treating rest as guilt or locking you out harshly, MindStop is built
 - **Public APK**: [v0.3.0 download and SHA-256 checksum](https://github.com/roclee2692/mindstop-android/releases/tag/v0.3.0) ([latest release](https://github.com/roclee2692/mindstop-android/releases/latest)).
 - **Source Code**: https://github.com/roclee2692/mindstop-android
 
+**v0.3.0 download verification:** The [attached checksum file](https://github.com/roclee2692/mindstop-android/releases/download/v0.3.0/MindStop-v0.3.0-universal.apk.sha256) differs from the SHA-256 printed in the release notes. Verify the downloaded APK against the attached file; do not install if it fails to match. A matching checksum does not establish signer identity or behavior on a device.
+
+**Alarm testing:** A test ring does not prove a regular alarm is scheduled. Use a separate test alarm: a test ring can replace a pending snooze for the same alarm. After restoring exact alarm permission, re-enable the alarms you need and verify a regular scheduled ring separately.
+
+
 Install on Android 8.0+ (API 26+), then follow the onboarding screen to enable Accessibility Service, Display Over Other Apps, Unrestricted Battery (plus Background Pop-up & Autostart on Xiaomi/HyperOS), and Exact Alarm permission if using Morning Activation.
 
-The public APK is separate from `main`, which includes later changes such as bedtime countdown and alarm-test statistics fixes. The [CI run](https://github.com/roclee2692/mindstop-android/actions/runs/46338090052) at `5ffb65d` passed targeted JVM tests and produced a debug APK. It is not a test of the public release or of behavior on a device.
+The public APK is separate from `main`, which includes later changes such as bedtime countdown and alarm-test statistics fixes. The [CI run](https://github.com/roclee2692/mindstop-android/actions/runs/47033517653) at `4fa81a4` passed targeted JVM tests and produced a debug APK. It is not a test of the public release or of behavior on a device.
 
 ## Local Data, Backups & Export
 

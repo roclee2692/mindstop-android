@@ -50,6 +50,8 @@ class MindstopAlarmReceiver : BroadcastReceiver() {
         const val EXTRA_SCHEDULED_WALL = "app.mindstop.extra.SCHEDULED_WALL"
         const val EXTRA_STAGE_TOKEN = "app.mindstop.extra.STAGE_TOKEN"
         const val EXTRA_WAKE_CHECK_TOKEN = "app.mindstop.extra.WAKE_CHECK_TOKEN"
+        /** Sentinel sessionId for standalone 10s test rings fired while a real session is active. */
+        const val STANDALONE_TEST_SESSION_ID = -2L
 
         private const val CHECKIN_CHANNEL_ID = "mindstop_morning_checkin"
         private const val CHECKIN_NOTIFY_ID = 42_102
@@ -129,9 +131,15 @@ class MindstopAlarmReceiver : BroadcastReceiver() {
                     return@launch
                 }
                 if (!started.changed) {
-                    if (started.session.status.isStage1 &&
+                    if (isTestRing) {
+                        // Allow explicit 10s lockscreen test ring even during an active session without
+                        // mutating or exposing the real active session's state.
+                        launchAlarmService(appCtx, alarm.id, STANDALONE_TEST_SESSION_ID)
+                    } else if (started.session.status.isStage1 &&
                         (started.session.alarmId != alarmId || started.session.scheduledWall != effectiveScheduled)
-                    ) launchAlarmService(appCtx, started.session.alarmId, started.session.id)
+                    ) {
+                        launchAlarmService(appCtx, started.session.alarmId, started.session.id)
+                    }
                     return@launch
                 }
                 launchAlarmService(appCtx, alarm.id, started.session.id)

@@ -20,7 +20,12 @@ MindStop ist eine kostenlose Open-Source-App für Android. Sie hilft dir, Apps b
 
 Das [öffentliche APK v0.3.0 samt SHA-256-Prüfsumme](https://github.com/roclee2692/mindstop-android/releases/tag/v0.3.0) ist für Android 8.0 (API 26) oder neuer bestimmt. Folge nach der Installation der Einführung: Für die App-Kontrolle ist der Bedienungshilfedienst erforderlich. Je nach Gerät und genutzten Funktionen können Einblendungen, Hintergrundbetrieb oder die Berechtigung für exakte Alarme relevant sein. Auf Xiaomi/Redmi mit HyperOS können weitere Freigaben nötig sein. Hinweise enthält die [Build- und Installationsanleitung auf Chinesisch](docs/mindstop/BUILD_AND_INSTALL.md).
 
-`main` enthält Änderungen nach diesem Release, etwa Korrekturen am Schlafenszeit-Countdown und bei der Erfassung von Testalarmen. Der [CI-Lauf](https://github.com/roclee2692/mindstop-android/actions/runs/46338090052) für `5ffb65d` bestand gezielte JVM-Tests und baute ein Debug-APK. Er belegt keinen Test des öffentlichen APKs oder des Verhaltens auf einem Gerät.
+**Download prüfen (v0.3.0):** Die [beigefügte Prüfsummendatei](https://github.com/roclee2692/mindstop-android/releases/download/v0.3.0/MindStop-v0.3.0-universal.apk.sha256) weicht von der SHA-256-Angabe im Veröffentlichungstext ab. Prüfe das APK anhand der Datei und installiere es nicht, wenn die Prüfung fehlschlägt. Eine passende Prüfsumme belegt weder die Identität des Signierers noch das Verhalten auf dem Gerät.
+
+**Wecker testen:** Ein Testalarm beweist nicht, dass ein regulärer Alarm eingeplant ist. Nutze zum Testen einen separaten Wecker: Beim selben Wecker kann ein Testalarm die ausstehende Schlummerfunktion ersetzen. Aktiviere benötigte Wecker nach erneuter Freigabe exakter Alarme wieder und prüfe einen regulären Termin separat.
+
+
+`main` enthält Änderungen nach diesem Release, etwa Korrekturen am Schlafenszeit-Countdown und bei der Erfassung von Testalarmen. Der [CI-Lauf](https://github.com/roclee2692/mindstop-android/actions/runs/47033517653) für `4fa81a4` bestand gezielte JVM-Tests und baute ein Debug-APK. Er belegt keinen Test des öffentlichen APKs oder des Verhaltens auf einem Gerät.
 
 ## Lokale Daten, Sicherungen und Export
 

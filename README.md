@@ -64,8 +64,13 @@
 - **公开安装包**：[v0.3.0 APK 与 SHA-256 校验文件](https://github.com/roclee2692/mindstop-android/releases/tag/v0.3.0)（[查看最新版本](https://github.com/roclee2692/mindstop-android/releases/latest)）。
 - **项目源码仓库**：https://github.com/roclee2692/mindstop-android
 
+**下载校验（v0.3.0）：** [附件校验文件](https://github.com/roclee2692/mindstop-android/releases/download/v0.3.0/MindStop-v0.3.0-universal.apk.sha256)与发布说明正文列出的 SHA-256 不同。下载后请以附件核对该 APK；如校验不匹配，请勿安装。校验不等于签名来源或真机行为已验证。
+
+**闹钟测试：** 试铃不证明常规闹钟已安排。请用单独的测试闹钟；同一闹钟的试铃可能替换待响的贪睡提醒。重新授予精确闹钟权限后，请重新启用需要的闹钟，再单独验证常规定时。
+
+
 ### 安装与权限配置说明
-1. 前往 [Releases 最新版本页](https://github.com/roclee2692/mindstop-android/releases/latest) 下载 APK 安装（支持 Android 8.0 及以上）。
+1. 从发布页下载 APK，先按上文校验，再安装（支持 Android 8.0 及以上）。
 2. 首次启动按引导页开启：
    - **无障碍服务**（必需：识别受管应用与计时）
    - **悬浮窗权限**（推荐：悬浮目标倒计时）
@@ -74,7 +79,7 @@
    - 使用晨间闹钟时，按页面提示授予**精确闹钟权限**。
 3. 详细本地构建步骤请参阅 [docs/mindstop/BUILD_AND_INSTALL.md](docs/mindstop/BUILD_AND_INSTALL.md)。
 
-公开 APK 与源码分支是两回事：`main` 含发布后的改动，例如睡前倒计时和试铃统计修正。[CI 记录](https://github.com/roclee2692/mindstop-android/actions/runs/46338090052)显示修订 `5ffb65d` 通过了针对性的 JVM 单测并生成了调试 APK，未验证公开安装包或真机上的行为。
+公开 APK 与源码分支是两回事：`main` 含发布后的改动，例如睡前倒计时和试铃统计修正。[CI 记录](https://github.com/roclee2692/mindstop-android/actions/runs/47033517653)显示修订 `4fa81a4` 通过了针对性的 JVM 单测并生成了调试 APK，未验证公开安装包或真机上的行为。
 
 ## 本地数据、备份与导出
 

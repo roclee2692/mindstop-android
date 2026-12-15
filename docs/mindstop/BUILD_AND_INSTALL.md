@@ -2,6 +2,9 @@
 
 本页描述从源码构建调试包。只想安装时，请到 [GitHub Releases](https://github.com/roclee2692/mindstop-android/releases/latest) 获取公开 APK。
 
+安装 v0.3.0 前请按 [README 的下载校验说明](../../README.md)核对 APK；发布说明正文和附件的 SHA-256 不一致。试铃用单独的测试闹钟，避免替换同一闹钟的待响贪睡提醒；重新开放精确闹钟权限后，重新启用需要的闹钟，并单独验证常规定时。
+
+
 ## 1. 环境要求
 
 - **JDK**：OpenJDK 17（macOS Homebrew 示例：`/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home`）

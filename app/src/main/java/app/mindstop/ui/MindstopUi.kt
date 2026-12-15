@@ -21,6 +21,7 @@ import neth.iecal.curbox.R
 /** Shared visual, inset, formatting, and Xiaomi HyperOS helpers for Mindstop screens. */
 object MindstopUi {
 
+    private const val OP_MIUI_SHOW_WHEN_LOCKED = 10020
     private const val OP_MIUI_BACKGROUND_START_ACTIVITY = 10021
 
     /**
@@ -97,7 +98,17 @@ object MindstopUi {
      * Checks Xiaomi MIUI / HyperOS "Display pop up windows while running in the background"
      * permission (op 10021). Returns null when unavailable or on non Xiaomi devices.
      */
-    fun isMiuiBackgroundPopupAllowed(context: Context): Boolean? {
+    fun isMiuiBackgroundPopupAllowed(context: Context): Boolean? =
+        checkMiuiOpAllowed(context, OP_MIUI_BACKGROUND_START_ACTIVITY)
+
+    /**
+     * Checks Xiaomi MIUI / HyperOS "Show on Lock screen" permission (op 10020).
+     * Denied by default on Xiaomi/Redmi ROMs, which blocks alarm full-screen Activities over lockscreen.
+     */
+    fun isMiuiShowWhenLockedAllowed(context: Context): Boolean? =
+        checkMiuiOpAllowed(context, OP_MIUI_SHOW_WHEN_LOCKED)
+
+    private fun checkMiuiOpAllowed(context: Context, opCode: Int): Boolean? {
         if (!isXiaomiFamily()) return null
         return try {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -107,7 +118,7 @@ object MindstopUi {
                 Int::class.javaPrimitiveType,
                 String::class.java
             )
-            val mode = method.invoke(appOps, OP_MIUI_BACKGROUND_START_ACTIVITY, Process.myUid(), context.packageName) as Int
+            val mode = method.invoke(appOps, opCode, Process.myUid(), context.packageName) as Int
             mode == AppOpsManager.MODE_ALLOWED
         } catch (_: Exception) {
             null

@@ -7,6 +7,8 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.view.KeyEvent
@@ -78,6 +80,9 @@ class MindstopBlockActivity : AppCompatActivity() {
     private var config = ChallengeConfig()
     private var challengeRuleId: String? = null
     private var busy = false
+    private val audioHandler = Handler(Looper.getMainLooper())
+    private var pendingAudioFocusReq: AudioFocusRequest? = null
+    private var abandonAudioFocusRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,11 +114,31 @@ class MindstopBlockActivity : AppCompatActivity() {
         refresh()
     }
 
+    override fun onDestroy() {
+        releasePendingAudioFocus()
+        super.onDestroy()
+    }
+
+    private fun releasePendingAudioFocus() {
+        abandonAudioFocusRunnable?.let { audioHandler.removeCallbacks(it) }
+        abandonAudioFocusRunnable = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            pendingAudioFocusReq?.let { req ->
+                pendingAudioFocusReq = null
+                try {
+                    (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.abandonAudioFocusRequest(req)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
     /**
      * Politely pauses background media playback (e.g. Bilibili / Douyin video audio) when a
      * supervised app is actively blocked. Exempt/allowed music apps never open this activity.
      */
     private fun pauseBlockedMediaAudio() {
+        releasePendingAudioFocus()
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
             val now = SystemClock.uptimeMillis()
@@ -129,12 +154,10 @@ class MindstopBlockActivity : AppCompatActivity() {
                     )
                     .build()
                 if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                    binding.blockRoot.postDelayed({
-                        try {
-                            am.abandonAudioFocusRequest(req)
-                        } catch (_: Exception) {
-                        }
-                    }, 350L)
+                    pendingAudioFocusReq = req
+                    val release = Runnable { releasePendingAudioFocus() }
+                    abandonAudioFocusRunnable = release
+                    audioHandler.postDelayed(release, 350L)
                 }
             }
         } catch (_: Exception) {
@@ -255,46 +278,50 @@ class MindstopBlockActivity : AppCompatActivity() {
         busy = true
         val current = verdict
         lifecycleScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                val now = repo.approxTrustedNow()
-                repo.logEvent("block_end_use", blockedPackage, now)
-                // Cooldown is forced restriction and never earns an autonomous control reward.
-                if (bedtimeMode && blockedPackage.isNotBlank()) {
-                    val eval = BedtimeEngine.evaluateAtWall(bedtimeSettings, now)
-                    stage5.recordNightVoluntaryStop(eval, now)
-                    rewards.tryIssueBedtimeReward(
-                        packageName = blockedPackage,
-                        sessionId = sessionId ?: now,
-                        nightKey = bedtimeNightKey.ifBlank { eval.nightKey },
-                        onTime = bedtimeOnTime,
-                        nowWall = now
-                    )
-                } else if (current?.inCooldown != true && blockedPackage.isNotBlank()) {
-                    rewards.tryIssueReward(
-                        packageName = blockedPackage,
-                        sessionId = sessionId ?: now,
-                        trigger = RewardTrigger.BLOCK_STOP,
-                        nowWall = now
-                    )
-                } else {
-                    null
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    val now = repo.approxTrustedNow()
+                    repo.logEvent("block_end_use", blockedPackage, now)
+                    // Cooldown is forced restriction and never earns an autonomous control reward.
+                    if (bedtimeMode && blockedPackage.isNotBlank()) {
+                        val eval = BedtimeEngine.evaluateAtWall(bedtimeSettings, now)
+                        stage5.recordNightVoluntaryStop(eval, now)
+                        rewards.tryIssueBedtimeReward(
+                            packageName = blockedPackage,
+                            sessionId = sessionId ?: now,
+                            nightKey = bedtimeNightKey.ifBlank { eval.nightKey },
+                            onTime = bedtimeOnTime,
+                            nowWall = now
+                        )
+                    } else if (current?.inCooldown != true && blockedPackage.isNotBlank()) {
+                        rewards.tryIssueReward(
+                            packageName = blockedPackage,
+                            sessionId = sessionId ?: now,
+                            trigger = RewardTrigger.BLOCK_STOP,
+                            nowWall = now
+                        )
+                    } else {
+                        null
+                    }
                 }
-            }
-            val granted = outcome?.granted
-            if (granted != null && outcome.settings.feedbackEnabled) {
-                val msgRes = if (bedtimeMode) {
-                    if (bedtimeOnTime) R.string.mindstop_bedtime_reward_ontime_title
-                    else R.string.mindstop_bedtime_reward_late_title
-                } else {
-                    R.string.mindstop_reward_feedback_partial_title
+                val granted = outcome?.granted
+                if (granted != null && outcome.settings.feedbackEnabled) {
+                    val msgRes = if (bedtimeMode) {
+                        if (bedtimeOnTime) R.string.mindstop_bedtime_reward_ontime_title
+                        else R.string.mindstop_bedtime_reward_late_title
+                    } else {
+                        R.string.mindstop_reward_feedback_partial_title
+                    }
+                    Toast.makeText(
+                        this@MindstopBlockActivity,
+                        getString(msgRes, granted.energy),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
-                Toast.makeText(
-                    this@MindstopBlockActivity,
-                    getString(msgRes, granted.energy),
-                    Toast.LENGTH_SHORT
-                ).show()
+                goHome()
+            } finally {
+                if (!isFinishing) busy = false
             }
-            goHome()
         }
     }
 
@@ -313,13 +340,17 @@ class MindstopBlockActivity : AppCompatActivity() {
         if (!current.cooldownHelps || busy) return
         busy = true
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                val now = repo.approxTrustedNow()
-                val effectiveCooldownMin = if (inBedtimeWindow) bedtimeSettings.bedtimeCooldownMinutes else config.cooldownMinutes
-                val cooldowns = RuleEngine.cooldownsFor(current, effectiveCooldownMin * 60_000L, now, sessionId)
-                repo.startCooldowns(cooldowns, now)
+            try {
+                withContext(Dispatchers.IO) {
+                    val now = repo.approxTrustedNow()
+                    val effectiveCooldownMin = if (inBedtimeWindow) bedtimeSettings.bedtimeCooldownMinutes else config.cooldownMinutes
+                    val cooldowns = RuleEngine.cooldownsFor(current, effectiveCooldownMin * 60_000L, now, sessionId)
+                    repo.startCooldowns(cooldowns, now)
+                }
+                goHome()
+            } finally {
+                if (!isFinishing) busy = false
             }
-            goHome()
         }
     }
 
@@ -337,26 +368,30 @@ class MindstopBlockActivity : AppCompatActivity() {
         if (busy) return
         busy = true
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                val now = repo.approxTrustedNow()
-                if (bedtimeMode) {
-                    repo.saveMeta(
-                        MindstopEngine.KEY_BEDTIME_ALLOW_UNTIL,
-                        (now + MindstopEngine.EMERGENCY_UNLOCK_MS).toString()
-                    )
-                    repo.logEvent("bedtime_unplanned_use", "$blockedPackage emergency_5m", now)
+            try {
+                withContext(Dispatchers.IO) {
+                    val now = repo.approxTrustedNow()
+                    if (bedtimeMode) {
+                        repo.saveMeta(
+                            MindstopEngine.KEY_BEDTIME_ALLOW_UNTIL,
+                            (now + MindstopEngine.EMERGENCY_UNLOCK_MS).toString()
+                        )
+                        repo.logEvent("bedtime_unplanned_use", "$blockedPackage emergency_5m", now)
+                    }
+                    repo.cancelCooldowns(current.cooldowns.map { it.ruleId }.distinct(), now)
+                    val grants = RuleEngine.grantsToUnlock(current, MindstopEngine.EMERGENCY_UNLOCK_MS, dayKey, sessionId)
+                    repo.addGrants(grants, "emergency_unlock", now)
+                    repo.logEvent("unlock_used", "$blockedPackage +${MindstopEngine.EMERGENCY_UNLOCK_MS / 60_000}min", now)
                 }
-                repo.cancelCooldowns(current.cooldowns.map { it.ruleId }.distinct(), now)
-                val grants = RuleEngine.grantsToUnlock(current, MindstopEngine.EMERGENCY_UNLOCK_MS, dayKey, sessionId)
-                repo.addGrants(grants, "emergency_unlock", now)
-                repo.logEvent("unlock_used", "$blockedPackage +${MindstopEngine.EMERGENCY_UNLOCK_MS / 60_000}min", now)
+                val launch = packageManager.getLaunchIntentForPackage(blockedPackage)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launch)
+                }
+                finishAndRemoveTask()
+            } finally {
+                if (!isFinishing) busy = false
             }
-            val launch = packageManager.getLaunchIntentForPackage(blockedPackage)
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(launch)
-            }
-            finishAndRemoveTask()
         }
     }
 

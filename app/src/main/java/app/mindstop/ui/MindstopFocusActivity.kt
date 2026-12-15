@@ -46,6 +46,7 @@ class MindstopFocusActivity : AppCompatActivity() {
 
     private var whitelist: Set<String> = emptySet()
     private var activeState: ActiveFocusState? = null
+    private var busy = false
     private var tickInFlight = false
     private var uiTickCounter = 0
     private val handler = Handler(Looper.getMainLooper())
@@ -115,6 +116,7 @@ class MindstopFocusActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch { refreshActiveState() }
+        handler.removeCallbacks(ticker)
         handler.postDelayed(ticker, 1_000L)
     }
 
@@ -144,17 +146,23 @@ class MindstopFocusActivity : AppCompatActivity() {
 
     private fun tickActiveOnUi() {
         val current = activeState ?: return
-        if (!current.isActive || tickInFlight) return
+        if (!current.isActive || tickInFlight || busy) return
         tickInFlight = true
         uiTickCounter++
         lifecycleScope.launch {
             try {
-                val now = System.currentTimeMillis()
+                val now = withContext(Dispatchers.IO) { quotaRepo.approxTrustedNow() }
                 val result = FocusEngine.tick(current, now)
                 if (result.justCompleted) {
-                    val fresh = withContext(Dispatchers.IO) { stage5.loadActiveFocus() }
-                    if (fresh != null && fresh.isActive) {
-                        withContext(Dispatchers.IO) { stage5.finishFocusSession(result.state, now) }
+                    val finishedByUs = withContext(Dispatchers.IO) {
+                        val fresh = stage5.loadActiveFocus()
+                        if (fresh != null && fresh.isActive && fresh.sessionId == current.sessionId) {
+                            stage5.finishFocusSession(result.state, now)
+                        } else {
+                            false
+                        }
+                    }
+                    if (finishedByUs) {
                         Toast.makeText(
                             this@MindstopFocusActivity,
                             getString(R.string.mindstop_focus_completed_toast, RewardTrigger.FOCUS_COMPLETE.defaultEnergy),
@@ -164,6 +172,9 @@ class MindstopFocusActivity : AppCompatActivity() {
                     activeState = null
                     renderState(null)
                 } else {
+                    if (busy || activeState?.sessionId != current.sessionId || activeState?.status != current.status) {
+                        return@launch
+                    }
                     activeState = result.state
                     if (uiTickCounter % 15 == 0) {
                         withContext(Dispatchers.IO) { stage5.saveActiveFocus(result.state) }
@@ -177,6 +188,7 @@ class MindstopFocusActivity : AppCompatActivity() {
     }
 
     private fun startFocus() {
+        if (busy) return
         val focusMin = binding.focusDurationInput.text?.toString()?.trim()?.toIntOrNull()
         val intMin = binding.focusInterruptInput.text?.toString()?.trim()?.toIntOrNull()
         if (focusMin == null || focusMin !in FocusConfig.MIN_FOCUS_MINUTES..FocusConfig.MAX_FOCUS_MINUTES ||
@@ -191,55 +203,72 @@ class MindstopFocusActivity : AppCompatActivity() {
             interruptBudgetMinutes = intMin,
             whitelistPackages = whitelist
         )
+        busy = true
         lifecycleScope.launch {
-            val started = withContext(Dispatchers.IO) {
-                val now = quotaRepo.approxTrustedNow()
-                val state = FocusEngine.start(config, now, DayKeys.dayKey(now))
-                stage5.saveActiveFocus(state)
-                state
+            try {
+                val started = withContext(Dispatchers.IO) {
+                    val now = quotaRepo.approxTrustedNow()
+                    val state = FocusEngine.start(config, now, DayKeys.dayKey(now))
+                    stage5.saveActiveFocus(state)
+                    state
+                }
+                activeState = started
+                renderState(started)
+            } finally {
+                busy = false
             }
-            activeState = started
-            renderState(started)
         }
     }
 
     private fun togglePause() {
         val current = activeState ?: return
+        if (busy) return
+        busy = true
         lifecycleScope.launch {
-            val now = withContext(Dispatchers.IO) { quotaRepo.approxTrustedNow() }
-            if (current.status == FocusStatus.FOCUSING) {
-                val paused = FocusEngine.pauseForInterrupt(current, now)
-                withContext(Dispatchers.IO) { stage5.saveActiveFocus(paused) }
-                activeState = paused
-                renderState(paused)
-            } else if (current.status == FocusStatus.PAUSED) {
-                val resumed = FocusEngine.resumeFromInterrupt(current, now)
-                withContext(Dispatchers.IO) { stage5.saveActiveFocus(resumed.state) }
-                activeState = resumed.state
-                renderState(resumed.state)
-                if (resumed.showEarlyReturnPraise) {
-                    Toast.makeText(this@MindstopFocusActivity, R.string.mindstop_focus_early_return_praise, Toast.LENGTH_SHORT).show()
+            try {
+                val now = withContext(Dispatchers.IO) { quotaRepo.approxTrustedNow() }
+                if (current.status == FocusStatus.FOCUSING) {
+                    val paused = FocusEngine.pauseForInterrupt(current, now)
+                    withContext(Dispatchers.IO) { stage5.saveActiveFocus(paused) }
+                    activeState = paused
+                    renderState(paused)
+                } else if (current.status == FocusStatus.PAUSED) {
+                    val resumed = FocusEngine.resumeFromInterrupt(current, now)
+                    withContext(Dispatchers.IO) { stage5.saveActiveFocus(resumed.state) }
+                    activeState = resumed.state
+                    renderState(resumed.state)
+                    if (resumed.showEarlyReturnPraise) {
+                        Toast.makeText(this@MindstopFocusActivity, R.string.mindstop_focus_early_return_praise, Toast.LENGTH_SHORT).show()
+                    }
                 }
+            } finally {
+                busy = false
             }
         }
     }
 
     private fun abandonFocus() {
         val current = activeState ?: return
+        if (busy) return
+        busy = true
         lifecycleScope.launch {
-            val completed = withContext(Dispatchers.IO) {
-                val now = quotaRepo.approxTrustedNow()
-                val ended = FocusEngine.abandon(current, now)
-                stage5.finishFocusSession(ended, now)
-            }
-            activeState = null
-            renderState(null)
-            if (completed) {
-                Toast.makeText(
-                    this@MindstopFocusActivity,
-                    getString(R.string.mindstop_focus_completed_toast, RewardTrigger.FOCUS_COMPLETE.defaultEnergy),
-                    Toast.LENGTH_LONG
-                ).show()
+            try {
+                val completed = withContext(Dispatchers.IO) {
+                    val now = quotaRepo.approxTrustedNow()
+                    val ended = FocusEngine.abandon(current, now)
+                    stage5.finishFocusSession(ended, now)
+                }
+                activeState = null
+                renderState(null)
+                if (completed) {
+                    Toast.makeText(
+                        this@MindstopFocusActivity,
+                        getString(R.string.mindstop_focus_completed_toast, RewardTrigger.FOCUS_COMPLETE.defaultEnergy),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } finally {
+                busy = false
             }
         }
     }

@@ -408,7 +408,7 @@ class MindstopIntentionActivity : AppCompatActivity() {
                             nowWall = now
                         )
                     }
-                    val base = repo.supervisedSessionUsage(sessionId)
+                    val base = repo.supervisedSessionUsage(sessionId, includeStudy = selected == IntentPurpose.STUDY)
                     repo.saveIntention(sessionId, targetPackage, selected, goal, keywords, choice.minutes, base, now)
                 }
                 repo.clearCalmWait()

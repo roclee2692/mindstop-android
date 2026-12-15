@@ -97,6 +97,7 @@ class MindstopMorningActivity : AppCompatActivity() {
                         OemPermissionRouter.openNotifications(this)
                     }
                 }
+                MindstopUi.isMiuiShowWhenLockedAllowed(this) == false -> OemPermissionRouter.openLockscreenDisplay(this)
                 !OemPermissionRouter.canUseFullScreenIntent(this) -> OemPermissionRouter.openFullScreenIntent(this)
                 !MindstopAlarmScheduler.canScheduleExact(this) -> OemPermissionRouter.openExactAlarm(this)
                 pm != null && !pm.isIgnoringBatteryOptimizations(packageName) -> OemPermissionRouter.openBatteryOptimization(this)
@@ -149,6 +150,9 @@ class MindstopMorningActivity : AppCompatActivity() {
         }
         if (!OemPermissionRouter.areNotificationsAllowed(this)) {
             issues.add(getString(R.string.mindstop_morning_health_notif))
+        }
+        if (MindstopUi.isMiuiShowWhenLockedAllowed(this) == false) {
+            issues.add(getString(R.string.mindstop_morning_health_lockscreen))
         }
         if (!OemPermissionRouter.canUseFullScreenIntent(this)) {
             issues.add(getString(R.string.mindstop_morning_health_fullscreen))

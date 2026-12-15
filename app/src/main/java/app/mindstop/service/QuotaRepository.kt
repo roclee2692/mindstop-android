@@ -159,9 +159,10 @@ class QuotaRepository(context: Context) {
         intentionForSession(sessionId)?.toSessionIntent()
 
     /** Supervised time used so far in [sessionId], from stored segments only. */
-    suspend fun supervisedSessionUsage(sessionId: Long): Long {
+    suspend fun supervisedSessionUsage(sessionId: Long, includeStudy: Boolean = false): Long {
         val supervised = RuleEngine.supervisedPackages(loadRules(), loadExempt())
-        return sessionTotals(sessionId).filterKeys { it in supervised }.values.sum()
+        val totals = if (includeStudy) allSessionTotals(sessionId) else sessionTotals(sessionId)
+        return totals.filterKeys { it in supervised }.values.sum()
     }
 
     suspend fun loadIntentionSettings(): IntentionSettings =
